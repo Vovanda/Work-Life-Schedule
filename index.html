@@ -296,7 +296,7 @@
      иначе она на пиксель выше шапки меню и общая линия раздваивается. */
   .bar-inner{display:flex;align-items:center;gap:10px;padding-top:11px;padding-bottom:11px;flex-wrap:nowrap}
   /* переключатель недели — единый контрол: стрелки, неделя и чип живут в одной капсуле */
-  .weekpick{display:flex;align-items:center;flex:1 1 auto;min-width:0;max-width:360px;
+  .weekpick{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;max-width:360px;
     background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
   .weekpick:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 28%,transparent)}
   .wnav{flex:none;width:30px;height:30px;border:0;border-radius:50%;background:transparent;
@@ -307,16 +307,58 @@
   .wsel{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0}
   #week{width:100%;min-width:0;height:30px;border:0;outline:0;background:transparent;cursor:pointer;
     color:var(--ink);font-family:inherit;font-size:13.5px;font-weight:700;padding:0 8px;
-    -webkit-appearance:none;appearance:none;text-overflow:ellipsis}
-  .wsel-end{position:absolute;right:6px;top:0;bottom:0;display:flex;align-items:center;gap:10px;
-    pointer-events:none}
+    display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
+  .wbtn-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .wsel-end{display:flex;align-items:center;gap:8px;flex:none}
   .wcaret{width:0;height:0;border-left:4.5px solid transparent;border-right:4.5px solid transparent;
-    border-top:5px solid var(--muted);flex:none}
+    border-top:5px solid var(--muted);flex:none;transition:transform .15s}
+  #week[aria-expanded="true"] .wcaret{transform:rotate(180deg)}
+  .wpick-pop{position:absolute;top:calc(100% + 8px);left:0;width:min(340px,calc(100vw - 28px));
+    max-height:min(68vh,460px);overflow-y:auto;z-index:60;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:8px;
+    box-shadow:0 16px 40px -12px color-mix(in srgb,var(--ink) 24%,transparent)}
+  .wpick-pop[hidden]{display:none}
+  .wpick-grp{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--muted);padding:8px 10px 4px}
+  .wpick-opt{width:100%;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;
+    font-weight:600;padding:7px 10px;border-radius:10px;cursor:pointer;display:flex;align-items:center;
+    justify-content:space-between;gap:8px;text-align:left;transition:background .12s}
+  .wpick-opt:hover{background:var(--panel-2)}
+  .wpick-opt:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+  .wpick-opt.active{background:var(--blue-soft);color:var(--blue-ink);font-weight:700}
+  .wpick-opt.jump{background:var(--mint-soft);color:var(--mint-ink);font-weight:700;margin-bottom:4px}
+  .wpick-opt.jump:hover{filter:brightness(.97)}
+  .wpick-pill{font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap}
+  .wpick-pill.now{background:var(--mint);color:var(--on-accent)}
+  .wpick-pill.next{background:var(--pink-soft);color:var(--pink-ink)}
+  .wpick-past{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}
+  .wpick-past summary{list-style:none;cursor:pointer;padding:7px 10px;border-radius:10px;
+    font-size:12px;font-weight:700;color:var(--muted);display:flex;align-items:center;justify-content:space-between}
+  .wpick-past summary::-webkit-details-marker{display:none}
+  .wpick-past summary:hover{background:var(--panel-2);color:var(--ink)}
+  .wpick-past[open] summary{color:var(--ink)}
+  .past-fold{margin:0 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+  .past-fold.has-debt{border-color:color-mix(in srgb,var(--pink) 55%,var(--line));
+    background:color-mix(in srgb,var(--pink-soft) 35%,var(--panel))}
+  .past-fold>summary{list-style:none;cursor:pointer;padding:10px 14px;font-size:13px;font-weight:700;
+    color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:10px;user-select:none}
+  .past-fold.has-debt>summary{color:var(--pink-ink)}
+  .past-fold>summary::-webkit-details-marker{display:none}
+  .past-fold>summary:hover{color:var(--ink)}
+  .past-fold-body{padding:0 12px 12px;border-top:1px solid var(--line)}
+  @media(pointer:coarse){.wpick-opt{min-height:40px}}
   #burger{flex:none;width:34px;height:34px;font-size:16px;background:var(--panel);
     border:1px solid var(--line);color:var(--ink)}
   .wtag{font-size:10.5px;font-weight:800;letter-spacing:.04em;padding:4px 10px;border-radius:999px;
     color:var(--on-accent);white-space:nowrap}
   .wtag.past{background:var(--mint)} .wtag.ahead{background:var(--pink)}
+  .todaybtn{flex:none;height:36px;padding:0 13px;border-radius:999px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;
+    cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+  .todaybtn:hover{border-color:var(--blue);color:var(--blue-ink);background:var(--blue-soft)}
+  .todaybtn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  .todaybtn[hidden]{display:none}
+  @media(pointer:coarse){.todaybtn{min-height:40px;padding:0 14px}}
   .search{flex:1;min-width:190px;position:relative}
   .search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);
     width:15px;height:15px;color:var(--muted);pointer-events:none}
@@ -978,14 +1020,18 @@ document.getElementById('gateForm').addEventListener('submit', async e => {
         <div class="weekpick">
           <button id="prev" class="wnav" aria-label="Предыдущая неделя">‹</button>
           <div class="wsel">
-            <select id="week" aria-label="Неделя"></select>
-            <div class="wsel-end">
-              <span id="wtag" class="wtag"></span>
-              <span class="wcaret" aria-hidden="true"></span>
-            </div>
+            <button type="button" id="week" aria-haspopup="listbox" aria-expanded="false" aria-label="Выбор периода">
+              <span id="week-lbl" class="wbtn-lbl"></span>
+              <span class="wsel-end">
+                <span id="wtag" class="wtag"></span>
+                <span class="wcaret" aria-hidden="true"></span>
+              </span>
+            </button>
           </div>
           <button id="next" class="wnav" aria-label="Следующая неделя">›</button>
+          <div id="week-pop" class="wpick-pop" role="listbox" hidden></div>
         </div>
+        <button id="today-btn" class="todaybtn" type="button" hidden>Сегодня</button>
         <div class="spacer"></div>
         <div class="seg seg-bar" id="tabs" role="group" aria-label="Вид расписания">
           <button type="button" data-view="list">Список</button>
@@ -1688,14 +1734,35 @@ function emptyState(){
 }
 
 function renderList(){
-  const[from,to]=currentRange();const multi=st.scope!=="week";let html="",found=false;
+  const[from,to]=currentRange();const multi=st.scope!=="week";
+  const today0=new Date();today0.setHours(0,0,0,0);
+  const foldPast=st.scope==="sem";
+  let pastHtml="",futureHtml="",pastDays=0,pastOpen=0,found=false;
   DATA.weeks.forEach((w,wi)=>{
-    let inner="";
-    w.days.forEach((d,di)=>{if(!d._dt||d._dt<from||d._dt>to)return;inner+=dayHTML(wi,w,di,d);});
-    if(inner){found=true;
-      html+=multi?`<div class="weekhead"><span class="day-date">${weekRange(wi)}</span></div>${inner}`:inner;}
+    let pInner="",fInner="";
+    w.days.forEach((d,di)=>{
+      if(!d._dt||d._dt<from||d._dt>to)return;
+      const chunk=dayHTML(wi,w,di,d);
+      if(!chunk)return;
+      if(foldPast&&d._dt<today0){
+        pInner+=chunk;pastDays++;
+        recordsForDay(d.date).forEach(r=>{if(!isDone(r))pastOpen++;});
+      }else{
+        fInner+=chunk;
+      }
+    });
+    if(pInner){found=true;pastHtml+=multi?`<div class="weekhead"><span class="day-date">${weekRange(wi)}</span></div>${pInner}`:pInner;}
+    if(fInner){found=true;futureHtml+=multi?`<div class="weekhead"><span class="day-date">${weekRange(wi)}</span></div>${fInner}`:fInner;}
   });
-  return found?html:emptyState();
+  if(!found)return emptyState();
+  let fold="";
+  if(pastHtml){
+    const lbl=pastOpen>0
+      ? `⏪ Прошлые дни · ${pastOpen} ${plural(pastOpen,"незакрытое","незакрытых","незакрытых")} — глянуть назад`
+      : `⏪ Прошедшие дни (${pastDays}) · всё закрыто`;
+    fold=`<details class="past-fold${pastOpen>0?" has-debt":""}"><summary><span>${lbl}</span><span>▾</span></summary><div class="past-fold-body">${pastHtml}</div></details>`;
+  }
+  return futureHtml ? (fold+futureHtml) : (pastOpen>0 ? fold.replace("<details ", "<details open ") : fold);
 }
 // Вид «Неделя» показывает выбранную в шапке неделю (st.cur), а не все 30 недель периода подряд.
 function renderWeek(){
@@ -1884,30 +1951,42 @@ function monthGrid(ptr){
 
 /* Селектор в шапке подстраивается под вид: в месяце листаем месяцы, иначе — недели */
 const inMonth=()=>st.view==="month";
+const RU_MON_SHORT=["янв","фев","мар","апр","май","июн","июл","авг","сен","окт","ноя","дек"];
+function fmtWeekNice(wi){
+  const[a,z]=weekDates(wi);if(!a||!z)return weekRange(wi).replace(/\.20\d\d/g,"");
+  return a.getMonth()===z.getMonth()
+    ? `${a.getDate()} – ${z.getDate()} ${RU_MON_SHORT[a.getMonth()]}`
+    : `${a.getDate()} ${RU_MON_SHORT[a.getMonth()]} – ${z.getDate()} ${RU_MON_SHORT[z.getMonth()]}`;
+}
 function fillPicker(){
-  const sel=$("week"), tag=$("wtag");
+  const btn=$("week"), lbl=$("week-lbl"), tag=$("wtag"), pop=$("week-pop");
+  const tw=todayWeek(), tm=monthOfWeek(tw);
   if(inMonth()){
     st.monthPtr=clamp(st.monthPtr,0,MONTHS.length-1);
-    sel.innerHTML=MONTHS.map((m,i)=>`<option value="${i}">${RU_MONTHS[m.m]} ${m.y}</option>`).join("");
-    sel.value=String(st.monthPtr);
-    sel.setAttribute("aria-label","Месяц");
-    tag.hidden=true;
     const mo=MONTHS[st.monthPtr];
-    $("range-sub").textContent=mo?RU_MONTHS[mo.m]+" "+mo.y:"";
+    lbl.textContent=mo?RU_MONTHS[mo.m]+" "+mo.y:"";
+    btn.setAttribute("aria-label","Выбрать месяц");
+    tag.hidden=true;
+    $("range-sub").textContent=lbl.textContent;
+    if(pop){
+      const curList=[], pastList=[];
+      MONTHS.forEach((m,i)=>{
+        const badge=i===tm?`<span class="wpick-pill now">сейчас</span>`:i===tm+1?`<span class="wpick-pill next">следующий</span>`:"";
+        const row=`<button type="button" class="wpick-opt${i===st.monthPtr?" active":""}" data-pick="${i}" role="option"><span>${RU_MONTHS[m.m]} ${m.y}</span>${badge}</button>`;
+        (i<tm?pastList:curList).push(row);
+      });
+      const jump=st.monthPtr!==tm?`<button type="button" class="wpick-opt jump" data-pick="${tm}"><span>● Сейчас · ${RU_MONTHS[MONTHS[tm].m]} ${MONTHS[tm].y}</span></button>`:"";
+      const pastBlock=pastList.length?`<details class="wpick-past"${st.monthPtr<tm?" open":""}><summary><span>Прошлые месяцы (${pastList.length})</span><span>▾</span></summary>${pastList.reverse().join("")}</details>`:"";
+      pop.innerHTML=jump+curList.join("")+pastBlock;
+    }
   }else{
     const w=DATA.weeks[st.cur];
-    sel.innerHTML=DATA.weeks.map((x,i)=>`<option value="${i}">${weekRange(i).replace(/\.20\d\d/g,"")}</option>`).join("");
-    sel.value=String(st.cur);
-    sel.setAttribute("aria-label","Неделя");
-    // Чип недели показывает, сколько дней периода в ней осталось.
+    lbl.textContent=fmtWeekNice(st.cur);
+    btn.setAttribute("aria-label","Выбрать неделю");
     const left=w.days.filter(d=>inPeriod(d._dt)&&eod(d._dt)>=new Date()).length;
     tag.hidden=false;
     tag.className="wtag "+(left?"ahead":"past");
-    tag.textContent=left?plural(left,"день","дня","дней")+" впереди":"позади";
-    // Показано может быть несколько недель — подпись говорит про то, что открыто,
-    // а не про ту неделю, что стоит в селекторе.
-    // Показанный отрезок обрезаем периодом: неделя шире него, и подпись
-    // «31.08 – 13.09» обещала бы дни, в которых дел нет и не будет.
+    tag.textContent=st.cur===tw?"сейчас":left?plural(left,"день","дня","дней")+" впереди":"позади";
     const[a,z]=currentRange();
     const[pa,pz]=allBounds();
     const from=a>pa?a:pa, to=z<pz?z:pz;
@@ -1918,8 +1997,26 @@ function fillPicker(){
         : from<=to
           ? from.toLocaleDateString("ru-RU")+" – "+to.toLocaleDateString("ru-RU")
           : "вне периода";
+    if(pop){
+      const groups=new Map(), pastRows=[];
+      DATA.weeks.forEach((_,i)=>{
+        const[wa]=weekDates(i);
+        const badge=i===tw?`<span class="wpick-pill now">сейчас</span>`:i===tw+1?`<span class="wpick-pill next">следующая</span>`:"";
+        const row=`<button type="button" class="wpick-opt${i===st.cur?" active":""}" data-pick="${i}" role="option"><span>${fmtWeekNice(i)}</span>${badge}</button>`;
+        if(i<tw){pastRows.push(row);}
+        else{
+          const gk=wa?`${RU_MONTHS[wa.getMonth()]} ${wa.getFullYear()}`:"Период";
+          if(!groups.has(gk))groups.set(gk,[]);
+          groups.get(gk).push(row);
+        }
+      });
+      const jump=st.cur!==tw?`<button type="button" class="wpick-opt jump" data-pick="${tw}"><span>● Сейчас · ${fmtWeekNice(tw)}</span></button>`:"";
+      let curHtml="";
+      groups.forEach((rows,gk)=>{curHtml+=`<div class="wpick-grp">${gk}</div>`+rows.join("");});
+      const pastBlock=pastRows.length?`<details class="wpick-past"${st.cur<tw?" open":""}><summary><span>Прошлые недели (${pastRows.length})</span><span>▾</span></summary>${pastRows.reverse().join("")}</details>`:"";
+      pop.innerHTML=jump+curHtml+pastBlock;
+    }
   }
-  sel.style.paddingRight=(document.querySelector(".wsel-end").offsetWidth+14)+"px";
 }
 
 /* ==== ОТРИСОВКА · попап дня ================================================= */
@@ -2003,6 +2100,12 @@ function render(){
 /* ==== СИНХРОНИЗАЦИЯ ИНТЕРФЕЙСА ============================================== */
 function syncUI(){
   document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===st.view));
+  const tb=$("today-btn");
+  if(tb&&DATA&&DATA.weeks){
+    const tw=todayWeek(), tm=monthOfWeek(tw);
+    const away=(st.view==="month"?st.monthPtr!==tm:st.cur!==tw)||st.scope==="custom";
+    tb.hidden=!away;
+  }
 }
 /* Состояние в адресе. Список полей описан один раз: и запись, и чтение
    ходят по этой таблице, поэтому они не могут разъехаться. */
@@ -2125,9 +2228,29 @@ function bindPicker(){
   };
   const goMonth=i=>{st.monthPtr=clamp(i,0,MONTHS.length-1);save();show();};
   const step=d=>inMonth()?goMonth(st.monthPtr+d):goWeek(st.cur+d);
-  $("week").onchange=e=>inMonth()?goMonth(+e.target.value):goWeek(+e.target.value);
-  $("prev").onclick=()=>step(-1);
-  $("next").onclick=()=>step(1);
+  const btn=$("week"), pop=$("week-pop");
+  const closePop=()=>{if(pop&&!pop.hidden){pop.hidden=true;btn.setAttribute("aria-expanded","false");}};
+  const togglePop=()=>{
+    if(!pop)return;
+    const open=pop.hidden;
+    pop.hidden=!open;
+    btn.setAttribute("aria-expanded",String(open));
+    if(open){const act=pop.querySelector(".wpick-opt.active");if(act)act.scrollIntoView({block:"nearest"});}
+  };
+  btn.onclick=e=>{e.stopPropagation();togglePop();};
+  if(pop){
+    pop.onclick=e=>{
+      const opt=e.target.closest("[data-pick]");
+      if(!opt)return;
+      const val=+opt.dataset.pick;
+      closePop();
+      inMonth()?goMonth(val):goWeek(val);
+    };
+  }
+  document.addEventListener("click",e=>{if(pop&&!pop.hidden&&!e.target.closest(".weekpick"))closePop();});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&pop&&!pop.hidden){closePop();btn.focus();}});
+  $("prev").onclick=()=>{closePop();step(-1);};
+  $("next").onclick=()=>{closePop();step(1);};
 }
 
 /* Поиск и подсказки. */
@@ -2170,10 +2293,21 @@ function bindFilters(d){
   [$("reset"),$("reset-inline")].forEach(b=>b.onclick=resetFilters);
 }
 
-/* Сброс поиска и фильтров — одинаковый для кнопки в меню и плашки над расписанием. */
-function resetFilters(){
+/* Быстрый возврат на сегодня (неделя/месяц + скролл к сегодняшнему дню). */
+async function goToday(){
+  const tw=todayWeek();
+  st.cur=tw;st.monthPtr=monthOfWeek(tw);st.from=st.to="";
+  if(st.scope==="custom")st.scope="week";
+  restoreInputs();save();await show();
+  if(st.view==="list"&&typeof scrollToToday==="function")scrollToToday();
+}
+
+/* Сброс поиска, фильтров и возврат на сегодняшнюю неделю/месяц. */
+async function resetFilters(){
+  const tw=todayWeek();
   st.term=st.fDay=st.from=st.to="";st.fTypes=[];st.fPris=[];st.fTags=[];st.scope="sem";
-  restoreInputs();save();show();
+  st.cur=tw;st.monthPtr=monthOfWeek(tw);
+  restoreInputs();save();await show();
 }
 
 /* Тема: авто, светлая, тёмная. */
@@ -2341,6 +2475,7 @@ function initControls(){
   fillDictionaries(d);
   bindViewButtons();
   bindPicker();
+  if($("today-btn"))$("today-btn").onclick=goToday;
   bindSearch(d);
   bindFilters(d);
   bindTheme();
@@ -2502,9 +2637,11 @@ async function boot(){
     prep();
     const shared=hashRead();
     if(!["week","sem","custom"].includes(st.scope))st.scope="sem";
+    const tw=todayWeek();
+    if(!(st.cur>=0&&st.cur<DATA.weeks.length))st.cur=tw;
+    if(!shared&&(!localStorage.getItem(KEY)||st.cur<tw))st.cur=tw;
     if(st.view==="month"&&!/[#&]m=/.test(location.hash))st.monthPtr=monthOfWeek(st.cur);
-    if(!(st.cur>=0&&st.cur<DATA.weeks.length))st.cur=todayWeek();
-    if(!shared&&!localStorage.getItem(KEY))st.cur=todayWeek();
+    if(!shared&&st.monthPtr<monthOfWeek(tw))st.monthPtr=monthOfWeek(tw);
     initControls();
     await show();
   }catch(e){
