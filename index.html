@@ -202,7 +202,12 @@
   .fchip.active{background:linear-gradient(90deg,var(--blue),var(--mint));border-color:transparent;
     color:var(--on-accent);box-shadow:0 1px 4px rgba(80,60,90,.14)}
   .fchip-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fchip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--gold)}
+  .fchip-dot.p0{background:var(--now)}
+  .fchip.active .fchip-dot{background:currentColor;opacity:.8}
   .fchip-n{font-size:10px;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums;flex:none}
+  .fchip-more{border-style:dashed;color:var(--muted);background:transparent}
+  .fchip-more:hover{color:var(--ink);border-color:var(--blue);background:var(--panel-2)}
   .fchip-clear{border:0;background:none;padding:0 4px;cursor:pointer;font:inherit;
     font-size:11px;font-weight:700;color:var(--blue-ink)}
   .fchip-clear:hover{color:var(--now);text-decoration:underline}
@@ -455,11 +460,11 @@
     text-transform:uppercase;color:var(--muted);font-weight:700;margin:0 0 12px}
   .goals-num{font-size:11px;background:var(--panel-2);border-radius:999px;padding:1px 8px;
     letter-spacing:0}
-  .goals-tag{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
-  .goals-tag .tag{margin-top:6px;flex:none}
-  .goals-items{display:grid;gap:8px;flex:1;
-    grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
-  .goal{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  .goals-tag{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+  .goals-tag > .tag{align-self:flex-start}
+  .goals-items{display:grid;gap:10px;
+    grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+  .goal{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;
     padding:10px 12px;box-shadow:0 2px 10px rgba(90,70,100,.05)}
   .goal.pinned{border-color:color-mix(in srgb,var(--gold) 70%,var(--line));
     background:color-mix(in srgb,var(--gold) 7%,var(--panel))}
@@ -478,7 +483,7 @@
   .goal-name{font-weight:600;font-size:13.5px;line-height:1.3}
   .goal-when{font-size:11px;color:var(--muted);white-space:nowrap}
   .goal-note{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.4}
-  .goal-foot{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:7px}
+  .goal-foot{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:auto;padding-top:8px}
   .goal-flag{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
     color:var(--pink-ink)}
   .goal-flag.done{color:var(--mint-ink)}
@@ -486,13 +491,14 @@
   .goal-flag.expired{color:var(--muted)}
   .goal-meta{font-size:11px;color:var(--muted)}
   .goal-grown{font-size:11px;color:var(--muted)}
-  .goals-archive{margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
-  .goals-archive > summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:8px;
-    font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
-    padding:4px 10px;border-radius:999px;background:var(--panel-2)}
-  .goals-archive > summary::-webkit-details-marker{display:none}
-  .goals-archive > summary:hover{color:var(--ink)}
-  .goals-archive[open] > summary{margin-bottom:14px}
+  .goals-more{margin-top:14px}
+  .goals-more > summary,.goals-archive > summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:8px;
+    font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+    padding:5px 11px;border-radius:999px;background:var(--panel-2)}
+  .goals-more > summary::-webkit-details-marker,.goals-archive > summary::-webkit-details-marker{display:none}
+  .goals-more > summary:hover,.goals-archive > summary:hover{color:var(--ink)}
+  .goals-more[open] > summary,.goals-archive[open] > summary{margin-bottom:14px}
+  .goals-archive{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
   .goals-archive .goal{opacity:.72}
   .card.clash{outline:2px solid var(--now);outline-offset:-2px}
 
@@ -1190,9 +1196,10 @@ function goalStatus(r,refA,refZ){
   return"active";
 }
 // Фасеты меток по показанному отрезку: считаем без фильтра по меткам, чтобы
-// соседние чипы не прыгали и не пропадали при клике.
+// соседние чипы не прыгали и не пропадали при клике. Сортируем по важности
+// (pinned / P0..P2), числу уникальных событий, свежести и плотности.
 function tagFacets(){
-  const counts=new Map();
+  const stats=new Map();
   let base;
   if(st.view==="goals"){
     const[refA,refZ]=goalRefBounds();
@@ -1211,11 +1218,38 @@ function tagFacets(){
       return true;
     });
   }
-  base.forEach(r=>(r.tags||[]).forEach(t=>counts.set(t,(counts.get(t)||0)+1)));
-  st.fTags.forEach(t=>{ if(!counts.has(t))counts.set(t,0); });
-  return [...counts.entries()]
-    .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],"ru"))
-    .map(([tag,count])=>({tag,count}));
+  base.forEach(r=>{
+    const key=r._fromRule||r.id||r.subject;
+    const pri=priRank(r);
+    const ts=goalCreatedTs(r);
+    const pin=!!r.pinned;
+    (r.tags||[]).forEach(t=>{
+      let s=stats.get(t);
+      if(!s){s={tag:t,count:0,uniq:new Set(),bestPri:99,pinned:false,maxCreated:0};stats.set(t,s);}
+      s.count++;
+      s.uniq.add(key);
+      if(pri<s.bestPri)s.bestPri=pri;
+      if(pin)s.pinned=true;
+      if(ts>s.maxCreated)s.maxCreated=ts;
+    });
+  });
+  st.fTags.forEach(t=>{
+    if(!stats.has(t))stats.set(t,{tag:t,count:0,uniq:new Set(),bestPri:99,pinned:false,maxCreated:0});
+  });
+  const score=s=>{
+    let sc=0;
+    if(s.pinned)sc+=300;
+    if(s.bestPri===0)sc+=600;
+    else if(s.bestPri===1)sc+=350;
+    else if(s.bestPri===2)sc+=150;
+    else if(s.bestPri===3)sc+=40;
+    // Уникальные события весят сильнее сырых повторов, плотность добавляет мягкий бонус.
+    sc+=s.uniq.size*25 + Math.min(s.count,30)*1.5;
+    return sc;
+  };
+  return [...stats.values()]
+    .sort((a,b)=>(score(b)-score(a))||(b.maxCreated-a.maxCreated)||(b.count-a.count)||a.tag.localeCompare(b.tag,"ru"))
+    .map(s=>({tag:s.tag,count:s.count,bestPri:s.bestPri,pinned:s.pinned}));
 }
 // В сетку и в день попадают только дела с датой. Недельные, месячные и
 // бессрочные показываются отдельно — им негде стоять на оси времени.
@@ -1431,13 +1465,24 @@ function renderGoalsTagBuckets(items,refA){
   });
   return html;
 }
-function renderGoalsGroup(items,refA){
+const STALE_MEMO_DAYS=60;
+const FACET_LIMIT=6;
+let _facetsExpanded=false;
+function isOldMemo(r,refA){
+  if(r.pinned||typeof r.priority==="number"||goalExpiry(r))return false;
+  const start=goalStart(r);
+  if(!start)return false;
+  return (refA-start)/86400000>STALE_MEMO_DAYS;
+}
+function renderGoalsGroup(items,refA,allowFoldOld){
   // Закреплённые всегда наверху; далее со сроком (TTL), ниже — постоянные
-  // (по приоритету и свежести от новых к старым).
+  // (свежие сразу, старые бессрочные без пина/приоритета — под «Ещё»).
   const pinned=items.filter(r=>r.pinned).sort(compareGoals);
   const rest=items.filter(r=>!r.pinned);
   const timed=rest.filter(r=>!!goalExpiry(r));
-  const evergreen=rest.filter(r=>!goalExpiry(r));
+  const evergreenAll=rest.filter(r=>!goalExpiry(r));
+  const oldEvergreen=allowFoldOld&&!filtersOn()?evergreenAll.filter(r=>isOldMemo(r,refA)):[];
+  const freshEvergreen=oldEvergreen.length?evergreenAll.filter(r=>!isOldMemo(r,refA)):evergreenAll;
   let html="";
   if(pinned.length){
     html+=`<section class="goals-block"><h2 class="goals-title">Закреплённые<span class="goals-num">${pinned.length}</span></h2>`
@@ -1447,9 +1492,13 @@ function renderGoalsGroup(items,refA){
     html+=`<section class="goals-block"><h2 class="goals-title">Со сроком<span class="goals-num">${timed.length}</span></h2>`
       +renderGoalsTagBuckets(timed,refA)+`</section>`;
   }
-  if(evergreen.length){
-    html+=`<section class="goals-block"><h2 class="goals-title">Постоянные<span class="goals-num">${evergreen.length}</span></h2>`
-      +renderGoalsTagBuckets(evergreen,refA)+`</section>`;
+  if(freshEvergreen.length){
+    html+=`<section class="goals-block"><h2 class="goals-title">Постоянные<span class="goals-num">${freshEvergreen.length}</span></h2>`
+      +renderGoalsTagBuckets(freshEvergreen,refA)+`</section>`;
+  }
+  if(oldEvergreen.length){
+    html+=`<details class="goals-more"><summary>Ещё · старые памятки (${oldEvergreen.length})</summary>`
+      +renderGoalsTagBuckets(oldEvergreen,refA)+`</details>`;
   }
   return html;
 }
@@ -1470,14 +1519,14 @@ function renderGoals(){
     +(waiting?`<span class="goals-waiting">${waiting} ждут ответа</span>`:"")+`</div>`;
 
   if(active.length){
-    html+=renderGoalsGroup(active,refA);
+    html+=renderGoalsGroup(active,refA,true);
   }else{
     html+=`<div class="emptystate" style="padding:28px 20px"><div class="big"><svg class="ic" aria-hidden="true"><use href="#i-flower"/></svg></div>Актуальных памяток на этот период нет.</div>`;
   }
 
   if(expired.length){
     html+=`<details class="goals-archive"><summary>Архив · ${plural(expired.length,"истёкшая","истёкших","истёкших")}</summary>`
-      +renderGoalsGroup(expired,refA)+`</details>`;
+      +renderGoalsGroup(expired,refA,false)+`</details>`;
   }
   return html;
 }
@@ -2002,6 +2051,8 @@ function toggleTag(tag){
 /* Фильтры: метки-фасеты, день, дело. */
 function bindFilters(d){
   const onTagClick=e=>{
+    const more=e.target.closest("[data-facets-more]");
+    if(more){e.stopPropagation();_facetsExpanded=!_facetsExpanded;fillTagFilter();return;}
     const btn=e.target.closest("[data-tag]");
     if(!btn)return;
     e.stopPropagation();
@@ -2093,11 +2144,23 @@ function syncPeriodInputs(){
 }
 function fillTagFilter(){
   const facets=tagFacets();
-  const chipsHTML=facets.map(({tag,count})=>{
+  const visible=_facetsExpanded||facets.length<=FACET_LIMIT
+    ? facets
+    : facets.filter((f,i)=>i<FACET_LIMIT||st.fTags.includes(f.tag));
+  const hiddenCount=facets.length-visible.length;
+  const chipBtn=({tag,count,bestPri,pinned})=>{
     const active=st.fTags.includes(tag);
+    const dot=(bestPri===0)?`<span class="fchip-dot p0" aria-hidden="true"></span>`
+      :(pinned||bestPri===1)?`<span class="fchip-dot" aria-hidden="true"></span>`:"";
     return `<button type="button" class="fchip${active?" active":""}" data-tag="${esc(tag)}" aria-pressed="${active?"true":"false"}">`
-      +`<span class="fchip-t">#${esc(tag)}</span><span class="fchip-n">${count}</span></button>`;
-  }).join("");
+      +`${dot}<span class="fchip-t">#${esc(tag)}</span><span class="fchip-n">${count}</span></button>`;
+  };
+  const moreBtn=hiddenCount>0
+    ? `<button type="button" class="fchip fchip-more" data-facets-more="1" aria-expanded="false">+ ещё ${hiddenCount}</button>`
+    : (_facetsExpanded&&facets.length>FACET_LIMIT
+      ? `<button type="button" class="fchip fchip-more" data-facets-more="1" aria-expanded="true">свернуть</button>`
+      : "");
+  const chipsHTML=visible.map(chipBtn).join("")+moreBtn;
   const box=$("f-tags"), wrap=$("f-tags-wrap"), clear=$("f-tags-clear");
   if(box)box.innerHTML=chipsHTML;
   if(wrap)wrap.hidden=!facets.length;
