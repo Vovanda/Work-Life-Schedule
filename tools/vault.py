@@ -48,7 +48,8 @@ LOCAL_DATA_FILE = "my-data.local.json"
 LOCAL_INDEX_FILE = "index.local.json"
 
 ITERATIONS = 150_000     # столько же выводит ключ сайт
-SLOT = 512               # длина записи после набивки: размер не должен ничего выдавать
+SLOT = 512               # длина одного блока после набивки: снаружи все фрагменты равны
+CHUNK = SLOT - 2         # полезных байт в одном блоке (первые 2 байта — длина куска)
 BATCH = 16               # число фрагментов округляется вверх до кратного
 
 DATE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
@@ -104,22 +105,51 @@ def unb64(text):
     return base64.b64decode(text)
 
 
-def seal(key, value):
-    """Шифрует запись блоком постоянной длины: длина не должна выдавать объём."""
-    raw = b"" if value is None else json.dumps(value, ensure_ascii=False,
-                                               separators=(",", ":")).encode("utf-8")
-    if len(raw) + 2 > SLOT:
-        raise SystemExit(f"запись длиннее {SLOT - 2} байт — сократите заметку")
-    block = len(raw).to_bytes(2, "big") + raw + b"\0" * (SLOT - 2 - len(raw))
+def seal_chunk(key, raw):
+    """Шифрует один кусок байтов блоком постоянной длины SLOT (512 байт)."""
+    if len(raw) > CHUNK:
+        raise SystemExit(f"внутренняя ошибка: кусок {len(raw)} байт > {CHUNK}")
+    block = len(raw).to_bytes(2, "big") + raw + b"\0" * (CHUNK - len(raw))
     iv = secrets.token_bytes(12)
     return b64(iv + AESGCM(key).encrypt(iv, block, None))
 
 
-def unseal(key, fragment):
+def unseal_chunk(key, fragment):
     blob = unb64(fragment)
     block = AESGCM(key).decrypt(blob[:12], blob[12:], None)
     size = int.from_bytes(block[:2], "big")
-    return json.loads(block[2:2 + size]) if size else None
+    return block[2:2 + size]
+
+
+def seal(key, value):
+    """Шифрует короткую запись одним блоком (для совместимости и пустых слотов)."""
+    raw = b"" if value is None else json.dumps(value, ensure_ascii=False,
+                                               separators=(",", ":")).encode("utf-8")
+    if len(raw) > CHUNK:
+        raise SystemExit(f"запись длиннее {CHUNK} байт — используйте seal_record")
+    return seal_chunk(key, raw)
+
+
+def seal_record(key, value):
+    """Шифрует запись любого размера в 1..N одинаковых 512-байтных блоков."""
+    if value is None:
+        return [seal_chunk(key, b"")]
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if not raw:
+        return [seal_chunk(key, b"")]
+    return [seal_chunk(key, raw[pos:pos + CHUNK]) for pos in range(0, len(raw), CHUNK)]
+
+
+def unseal(key, fragment):
+    raw = unseal_chunk(key, fragment)
+    return json.loads(raw) if raw else None
+
+
+def unseal_record(key, items, idx):
+    """Расшифровывает запись из одного слота (int) или склеивает список слотов ([int, ...])."""
+    indices = idx if isinstance(idx, list) else [idx]
+    raw = b"".join(unseal_chunk(key, items[i]) for i in indices)
+    return json.loads(raw) if raw else None
 
 
 def seal_index(key, entries):
@@ -167,7 +197,7 @@ def load(password, local=False):
     records = []
     for entry in entries:
         try:
-            record = unseal(key, items[entry["i"]])
+            record = unseal_record(key, items, entry["i"])
         except Exception:
             raise SystemExit(f"фрагмент {entry['i']} не читается — индекс разошёлся с данными")
         if record is not None:
@@ -176,21 +206,28 @@ def load(password, local=False):
 
 
 def save(key, salt, records, local=False):
-    """Пишет оба файла разом: фрагменты и индекс к ним.
+    """Пишет оба файла разом: одинаковые 512-байтные фрагменты и индекс к ним.
 
-    Записи лежат в том же порядке, что и в индексе, поэтому позиция в индексе
-    и есть позиция фрагмента — искать нечего.
+    Короткая запись (<=510 байт) лежит в одном слоте (i: int), длинная
+    режется на несколько 512-байтных слотов (i: [i0, i1, ...]) и склеивается
+    при чтении. Снаружи все элементы my-data.json остаются ровно по 512 байт.
     """
     ordered = sorted(records, key=sort_key)
-    items = [seal(key, record) for record in ordered]
+    items = []
+    entries = []
+    for r in ordered:
+        chunks = seal_record(key, r)
+        start = len(items)
+        items.extend(chunks)
+        idx = start if len(chunks) == 1 else list(range(start, start + len(chunks)))
+        entries.append({
+            "d": r.get("date") or (r.get("period", "").split("-")[0] if r.get("period") else ""),
+            "p": r.get("time", ""),
+            "h": "repeat" if r.get("repeat") else r.get("horizon", "time"),
+            "i": idx,
+        })
     while len(items) % BATCH or not items:
-        items.append(seal(key, None))
-
-    entries = [{"d": r.get("date") or (r.get("period", "").split("-")[0] if r.get("period") else ""),
-                "p": r.get("time", ""),
-                "h": "repeat" if r.get("repeat") else r.get("horizon", "time"),
-                "i": i}
-               for i, r in enumerate(ordered)]
+        items.append(seal_chunk(key, b""))
 
     write_json(LOCAL_DATA_FILE if local else DATA_FILE, {"v": 1, "items": items})
     write_json(LOCAL_INDEX_FILE if local else INDEX_FILE,
@@ -339,6 +376,9 @@ def build(args, prev=None):
         record["pinned"] = True
     if priority is not None:
         record["priority"] = priority
+    why = args.why if getattr(args, "why", None) is not None else prev.get("why", "")
+    if why:
+        record["why"] = why
     # Обязательное зависит только от горизонта — в этом весь смысл модели.
     if not record["subject"]:
         raise SystemExit("обязателен --subject")
@@ -404,6 +444,8 @@ def show(records):
               f"  [{record.get('type', '')}]{who}{where}  ({record['id'][:8]})")
         if record.get("tags"):
             print("      " + " ".join("#" + t for t in record["tags"]))
+        if record.get("why"):
+            print(f"      зачем: {record['why']}")
         if record.get("note"):
             print(f"      {record['note']}")
 
@@ -411,7 +453,7 @@ def show(records):
 # Поля записи со значениями по умолчанию: import отдаёт их в build() тем же
 # набором, что и разбор командной строки, поэтому расходиться им негде.
 BLANK = {"subject": None, "date": None, "time": None, "duration": None, "type": None,
-         "room": None, "note": None, "tag": None, "horizon": None, "period": None,
+         "room": None, "note": None, "why": None, "tag": None, "horizon": None, "period": None,
          "parent": None, "repeat": None, "until": None,
          "skip": None, "move": None, "created": None, "expires": None, "ttl": None,
          "pin": False, "unpin": False, "priority": None}
@@ -479,8 +521,9 @@ def format_brief_line(record, date_str="", extra=""):
     prefix = (" ".join(marks) + " ") if marks else ""
     tags = (" " + " ".join("#" + x for x in record.get("tags") or [])) if record.get("tags") else ""
     tail = f"  — {extra}" if extra else ""
+    why = f"  [зачем: {record['why']}]" if record.get("why") else ""
     when = f"{date_str}{t}" if date_str else "памятка"
-    return f"  {when}  {prefix}{record['subject']} [{record.get('type', '')}]{tags} ({record['id'][:8]}){tail}"
+    return f"  {when}  {prefix}{record['subject']} [{record.get('type', '')}]{tags} ({record['id'][:8]}){tail}{why}"
 
 
 def run_brief(records, today, back_days, ahead_days, anchor_days, ttl_warn_days):
@@ -652,6 +695,7 @@ def main():
         p.add_argument("--type", choices=TYPES, help="категория: " + ", ".join(TYPES))
         p.add_argument("--room", help="где: баня, пристройка, вольер 1")
         p.add_argument("--note")
+        p.add_argument("--why", help="зачем / цена вопроса (короткая рационализация для напоминаний)")
         p.add_argument("--tag", action="append",
                        help="метка по смыслу: работа, двор. Можно несколько")
         p.add_argument("--horizon", choices=HORIZONS,

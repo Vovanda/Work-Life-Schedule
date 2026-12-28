@@ -370,6 +370,8 @@
   .card .meta{display:flex;flex-wrap:wrap;gap:7px 13px;margin-top:7px;color:var(--muted);font-size:13px;font-weight:500}
   .card .meta b{color:var(--ink);font-weight:600}
   .card .meta .ic{color:var(--muted)}
+  .why-line{margin-top:5px;font-size:12.5px;line-height:1.35;color:var(--blue-ink);font-weight:600}
+  .goal .why-line{font-size:12px}
   .row{display:flex;gap:14px;align-items:center}
   .linfo{flex:1;min-width:0}
   .room-side{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
@@ -712,14 +714,32 @@ async function deriveKey(password, salt){
 }
 
 // Фрагмент — base64 от вектора и шифротекста подряд. Внутри блок постоянной
-// длины: два байта настоящего размера, дальше json и добивка нулями.
-async function decryptFragment(fragment){
+// длины (512 байт): два байта настоящего размера куска, дальше байты json и
+// добивка нулями. Длинные записи занимают несколько слотов (i: [i0, i1, ...])
+// и склеиваются в один буфер перед JSON.parse.
+async function decryptChunk(fragment){
   const blob = unb64(fragment);
   const plain = new Uint8Array(await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: blob.slice(0, 12) }, cryptoKey, blob.slice(12)));
   const size = (plain[0] << 8) | plain[1];
-  if (!size) return null;
-  return JSON.parse(new TextDecoder().decode(plain.slice(2, 2 + size)));
+  return size ? plain.slice(2, 2 + size) : new Uint8Array(0);
+}
+
+async function decryptRecord(idx){
+  const indices = Array.isArray(idx) ? idx : [idx];
+  const parts = [];
+  let total = 0;
+  for (const i of indices) {
+    const chunk = await decryptChunk(FRAGMENTS[i]);
+    parts.push(chunk);
+    total += chunk.length;
+  }
+  if (!total) return null;
+  if (parts.length === 1) return JSON.parse(new TextDecoder().decode(parts[0]));
+  const merged = new Uint8Array(total);
+  let pos = 0;
+  for (const p of parts) { merged.set(p, pos); pos += p.length; }
+  return JSON.parse(new TextDecoder().decode(merged));
 }
 
 // Индекс шифруется одним куском, без набивки: он не запись, и его длина ничего
@@ -780,7 +800,7 @@ async function openVault(index){
         const offset = FRAGMENTS.length;
         const entries = await decryptIndex(localIndex.index);
         FRAGMENTS = FRAGMENTS.concat(localMine.items);
-        RECORD_INDEX = RECORD_INDEX.concat(entries.map(e=>({...e, i:e.i+offset})))
+        RECORD_INDEX = RECORD_INDEX.concat(entries.map(e=>({...e, i:Array.isArray(e.i)?e.i.map(n=>n+offset):e.i+offset})))
           .sort((a,b)=>dateKey(a.d).localeCompare(dateKey(b.d))||String(a.p).localeCompare(String(b.p)));
       }catch(e){
         console.warn('Локальный слой не открылся тем же ключом:', e);
@@ -1133,11 +1153,12 @@ async function loadRecords(fromRu,toRu){
       if(key<from)continue;
       if(key>to)break;                     // дальше только более поздние
     }
-    let record=RECORD_CACHE.get(entry.i);
+    const cacheKey=Array.isArray(entry.i)?entry.i.join(","):entry.i;
+    let record=RECORD_CACHE.get(cacheKey);
     if(record===undefined){
-      try{ record=await decryptFragment(FRAGMENTS[entry.i]); }
+      try{ record=await decryptRecord(entry.i); }
       catch(e){ console.error("Фрагмент",entry.i,"не расшифровался:",e); record=null; }
-      RECORD_CACHE.set(entry.i,record);
+      RECORD_CACHE.set(cacheKey,record);
     }
     if(!record)continue;
     if(record.repeat)RECORDS.push(...expandRepeat(record,fromRu,toRu));
@@ -1180,7 +1201,7 @@ function ruToDate(ru){
 }
 function recordTime(r){return r.time||"";}
 function recordMatches(r){
-  const hay=(r.subject+" "+(r.note||"")+" "+(r.teacher||"")+" "+(r.tags||[]).join(" ")).toLowerCase();
+  const hay=(r.subject+" "+(r.why||"")+" "+(r.note||"")+" "+(r.teacher||"")+" "+(r.tags||[]).join(" ")).toLowerCase();
   return hay.includes(st.term);
 }
 function matchesTags(r){
@@ -1416,7 +1437,7 @@ function chipHTML(r,clash){
   // мясо из ларя» не читается, а подсказка на телефоне недоступна.
   const priPrefix=(r.pinned?"★ ":"")+(typeof r.priority==="number"&&r.priority<=1?`P${r.priority} `:"");
   const isPri=!!(r.pinned||(typeof r.priority==="number"&&r.priority<=1));
-  return `<div class="mline chip${clash?" clash":""}${done?" chip-done":""}${isPri?" is-pri":""}" title="${esc(r.subject)}${typeof r.priority==="number"?" · P"+r.priority:""}${recordTime(r)?" · "+esc(recordTime(r)):""}${done?" · сделано":""}${r.note?" · "+esc(r.note):""}">`
+  return `<div class="mline chip${clash?" clash":""}${done?" chip-done":""}${isPri?" is-pri":""}" title="${esc(r.subject)}${typeof r.priority==="number"?" · P"+r.priority:""}${recordTime(r)?" · "+esc(recordTime(r)):""}${done?" · сделано":""}${r.why?" · Зачем: "+esc(r.why):""}${r.note?" · "+esc(r.note):""}">`
     +`${start?`<span class="mtime">${esc(start)}</span>`:""}`
     +`<span class="mabbr mtask" style="background:${cat.color}">${priPrefix?`<span class="mpri">${esc(priPrefix)}</span>`:""}${esc(r.subject)}</span></div>`;
 }
@@ -1426,6 +1447,7 @@ function chipHTML(r,clash){
 function cardHTML(r,clash){
   const cat=CATEGORY[r.type]||CATEGORY["Своё"];
   const done=isDone(r);
+  const why=r.why?`<div class="why-line">→ ${hl(r.why)}</div>`:"";
   const note=r.note?`<div class="meta">${hl(r.note)}</div>`:"";
   const where=r.room?`<div class="room-side"><div class="rm"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg> ${hl(r.room)}</div><div class="rl">место</div></div>`:"";
   const check=isDated(r)
@@ -1439,6 +1461,7 @@ function cardHTML(r,clash){
         <div class="l-head">${priBadgesHTML(r)}${r.type&&r.type!=="Своё"?`<span class="pill" style="background:${cat.color}">${cat.label}</span>`:""}${clash?`<span class="pill clash-pill">наложение</span>`:""}</div>
         <div class="subj">${hl(r.subject)}</div>
         ${(r.tags||[]).length?`<div class="tags">${r.tags.map(tagBtnHTML).join("")}</div>`:""}
+        ${why}
         ${note}
       </div>
       ${where}
@@ -1620,6 +1643,7 @@ function goalCardHTML(r,refA,showTags){
   return `<div class="goal${waiting?" waiting":""}${r.pinned?" pinned":""}">
     <div class="goal-row"><span class="goal-name">${hl(r.subject)}</span>${period}</div>
     ${tagLine}
+    ${r.why?`<div class="why-line">→ ${hl(r.why)}</div>`:""}
     ${r.note?`<div class="goal-note">${hl(r.note)}</div>`:""}
     <div class="goal-foot">${badges}${waiting?`<span class="goal-flag">ждёт ответа</span>`:""}${ttlBadge}`
     +`${metaParts.length?`<span class="goal-meta">${esc(metaParts.join(" · "))}</span>`:""}`
