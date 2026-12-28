@@ -202,9 +202,19 @@
   .fchip.active{background:linear-gradient(90deg,var(--blue),var(--mint));border-color:transparent;
     color:var(--on-accent);box-shadow:0 1px 4px rgba(80,60,90,.14)}
   .fchip-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .fchip-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--gold)}
+  .fchip-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--gold)}
   .fchip-dot.p0{background:var(--now)}
-  .fchip.active .fchip-dot{background:currentColor;opacity:.8}
+  .fchip-dot.p1{background:var(--gold)}
+  .fchip-dot.p2{background:var(--blue)}
+  .fchip-dot.p3{background:var(--grey-ink)}
+  .fchip.active .fchip-dot{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--on-accent) 45%,transparent)}
+  .theme-pill{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:0;
+    border-radius:999px;padding:3px 10px;background:var(--panel-2);color:var(--ink);
+    font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;
+    transition:background .15s,color .15s}
+  .theme-pill i{width:8px;height:8px;border-radius:50%;flex:none;background:var(--c,var(--line))}
+  .theme-pill:hover{background:var(--line)}
+  .theme-pill.active{background:linear-gradient(90deg,var(--blue),var(--mint));color:var(--on-accent)}
   .fchip-n{font-size:10px;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums;flex:none}
   .fchip-more{border-style:dashed;color:var(--muted);background:transparent}
   .fchip-more:hover{color:var(--ink);border-color:var(--blue);background:var(--panel-2)}
@@ -917,12 +927,14 @@ document.getElementById('gateForm').addEventListener('submit', async e => {
     </div>
 
     <div class="side-h">Фильтры</div>
+    <div class="side-field" id="f-themes-wrap"><div class="side-flab"><span>Темы</span><button type="button" id="f-themes-clear" class="fchip-clear" hidden>сброс</button></div>
+      <div id="f-themes" class="fchips" role="group" aria-label="Фильтр по темам"></div></div>
+    <div class="side-field" id="f-pri-wrap"><div class="side-flab"><span>Приоритет</span><button type="button" id="f-pri-clear" class="fchip-clear" hidden>сброс</button></div>
+      <div id="f-pri" class="fchips" role="group" aria-label="Фильтр по приоритету"></div></div>
     <div class="side-field" id="f-tags-wrap"><div class="side-flab"><span>Метки</span><button type="button" id="f-tags-clear" class="fchip-clear" hidden>сброс</button></div>
       <div id="f-tags" class="fchips" role="group" aria-label="Фильтр по меткам"></div></div>
     <div class="side-field"><label for="f-day">День</label>
       <select id="f-day" class="ctl"></select></div>
-    <div class="side-field"><label for="f-type">Дело</label>
-      <select id="f-type" class="ctl"></select></div>
     <div class="side-row" style="margin-top:6px">
       <button id="reset" class="actbtn danger" title="Сбросить поиск и фильтры"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> Сбросить</button>
       <button id="share" class="actbtn" title="Скопировать ссылку на текущий вид с фильтрами"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg> Поделиться</button>
@@ -993,7 +1005,7 @@ const SHORT=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
 const RU_MONTHS=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
 const KEY="sched_state_v2";
 let DATA=null, DATE_MAP={}, MONTHS=[], SUGG=[];
-let st={view:"list",cur:0,scope:"sem",from:"",to:"",term:"",fDay:"",fType:"",pop:null,
+let st={view:"list",cur:0,scope:"sem",from:"",to:"",term:"",fDay:"",fTypes:[],fPris:[],pop:null,
   theme:"auto",side:"right",monthPtr:0,fTags:[]};
 
 /* Сделанное лежит в самих делах: у повтора одна запись на все шесть дней, поэтому
@@ -1088,6 +1100,12 @@ function todayWeek(){const now=new Date();for(let i=0;i<DATA.weeks.length;i++){c
    записи лежат подряд. Расшифрованное оседает в кэше — перелистывание недель
    туда-обратно не повторяет работу. */
 const CATEGORY={
+  "Финансы":{label:"Финансы",color:"var(--gold)"},
+  "Бизнес":{label:"Бизнес",color:"var(--pink)"},
+  "Продукты":{label:"Продукты",color:"var(--blue)"},
+  "Контент":{label:"Контент",color:"var(--lav)"},
+  "Личное":{label:"Личное",color:"var(--mint)"},
+  "Питомник":{label:"Питомник",color:"var(--grey-soft)"},
   "Кормёжка":{label:"Кормёжка",color:"var(--gold)"},
   "Вода":{label:"Вода",color:"var(--blue)"},
   "Выгул":{label:"Выгул",color:"var(--mint)"},
@@ -1168,56 +1186,77 @@ function recordMatches(r){
 function matchesTags(r){
   return !st.fTags.length||(r.tags||[]).some(t=>st.fTags.includes(t));
 }
-// Дата истечения памятки: явный expires, либо конец period у недельных/месячных дел.
-function goalExpiry(r){
-  if(r.expires)return ruToDate(r.expires);
-  if(r.period){const parts=r.period.split("-");return ruToDate(parts[1]||parts[0]);}
-  return null;
+function matchesThemes(r){
+  return !st.fTypes.length||st.fTypes.includes(r.type||"Своё");
 }
-function goalStart(r){
-  if(r.created)return ruToDate(r.created);
-  if(r.period){const parts=r.period.split("-");return ruToDate(parts[0]);}
-  return null;
+function matchesPris(r){
+  if(!st.fPris.length)return true;
+  if(st.fPris.includes("pin")&&r.pinned)return true;
+  if(typeof r.priority==="number"&&st.fPris.includes(String(r.priority)))return true;
+  return false;
 }
-// Опорное окно для «Памятки»: выбранная неделя (в шапке), чтобы при просмотре
-// прошлого периода видеть памятки того периода, а сегодня — только актуальные.
-function goalRefBounds(){
-  const[a,z]=weekDates(clamp(st.cur,0,DATA.weeks.length-1));
-  if(a&&z)return[a,eod(z)];
-  const now=new Date();now.setHours(0,0,0,0);
-  return[now,eod(now)];
-}
-// Статус памятки относительно опорного окна: active | expired | future.
-function goalStatus(r,refA,refZ){
-  const start=goalStart(r);
-  const exp=goalExpiry(r);
-  if(exp&&eod(exp)<refA)return"expired";
-  if(start&&start>refZ)return"future";
-  return"active";
-}
-// Фасеты меток по показанному отрезку: считаем без фильтра по меткам, чтобы
-// соседние чипы не прыгали и не пропадали при клике. Сортируем по важности
-// (pinned / P0..P2), числу уникальных событий, свежести и плотности.
-function tagFacets(){
-  const stats=new Map();
+function baseVisibleRecords(skip){
   let base;
   if(st.view==="goals"){
     const[refA,refZ]=goalRefBounds();
-    base=RECORDS.filter(r=>!isDated(r))
-      .filter(r=>goalStatus(r,refA,refZ)==="active")
-      .filter(r=>!st.fType||r.type===st.fType)
-      .filter(r=>!st.term||recordMatches(r));
+    base=RECORDS.filter(r=>!isDated(r)&&goalStatus(r,refA,refZ)==="active");
   }else{
     const[a,z]=visibleDateBounds();
     base=RECORDS.filter(isDated).filter(r=>{
       const dt=ruToDate(r.date);
       if(!dt||dt<a||dt>z)return false;
       if(st.view==="list"&&st.fDay&&DAYS[(dt.getDay()+6)%7]!==st.fDay)return false;
-      if(st.fType&&r.type!==st.fType)return false;
-      if(st.term&&!recordMatches(r))return false;
       return true;
     });
   }
+  if(skip!=="theme")base=base.filter(matchesThemes);
+  if(skip!=="pri")base=base.filter(matchesPris);
+  if(skip!=="tag")base=base.filter(matchesTags);
+  if(st.term)base=base.filter(recordMatches);
+  return base;
+}
+function themeFacets(){
+  const stats=new Map();
+  baseVisibleRecords("theme").forEach(r=>{
+    const tp=r.type||"Своё";
+    const key=r._fromRule||r.id||r.subject;
+    const pri=priRank(r);
+    let s=stats.get(tp);
+    if(!s){s={type:tp,count:0,uniq:new Set(),bestPri:99,pinned:false};stats.set(tp,s);}
+    s.count++;s.uniq.add(key);
+    if(pri<s.bestPri)s.bestPri=pri;
+    if(r.pinned)s.pinned=true;
+  });
+  st.fTypes.forEach(tp=>{
+    if(!stats.has(tp))stats.set(tp,{type:tp,count:0,uniq:new Set(),bestPri:99,pinned:false});
+  });
+  const order=Object.keys(CATEGORY);
+  return [...stats.values()].sort((a,b)=>{
+    const ia=order.indexOf(a.type), ib=order.indexOf(b.type);
+    return (ia<0?99:ia)-(ib<0?99:ib);
+  });
+}
+function priFacets(){
+  const counts=new Map();
+  const base=baseVisibleRecords("pri");
+  base.forEach(r=>{
+    if(r.pinned)counts.set("pin",(counts.get("pin")||0)+1);
+    if(typeof r.priority==="number"&&!isNaN(r.priority)){
+      const k=String(clamp(r.priority,0,3));
+      counts.set(k,(counts.get(k)||0)+1);
+    }
+  });
+  st.fPris.forEach(k=>{ if(!counts.has(k))counts.set(k,0); });
+  const order=["pin","0","1","2","3"];
+  const labels={pin:"★ Важные","0":"P0","1":"P1","2":"P2","3":"P3"};
+  return order.filter(k=>counts.has(k)).map(k=>({key:k,label:labels[k],count:counts.get(k)}));
+}
+// Фасеты меток по показанному отрезку: считаем без фильтра по меткам, чтобы
+// соседние чипы не прыгали и не пропадали при клике. Сортируем по важности
+// (pinned / P0..P2), числу уникальных событий, свежести и плотности.
+function tagFacets(){
+  const stats=new Map();
+  const base=baseVisibleRecords("tag");
   base.forEach(r=>{
     const key=r._fromRule||r.id||r.subject;
     const pri=priRank(r);
@@ -1243,7 +1282,6 @@ function tagFacets(){
     else if(s.bestPri===1)sc+=350;
     else if(s.bestPri===2)sc+=150;
     else if(s.bestPri===3)sc+=40;
-    // Уникальные события весят сильнее сырых повторов, плотность добавляет мягкий бонус.
     sc+=s.uniq.size*25 + Math.min(s.count,30)*1.5;
     return sc;
   };
@@ -1272,10 +1310,38 @@ function priBadgesHTML(r){
     out+=`<span class="pbadge p${clamp(r.priority,0,3)}" title="Приоритет P${r.priority}">P${r.priority}</span>`;
   return out;
 }
+// Дата истечения памятки: явный expires, либо конец period у недельных/месячных дел.
+function goalExpiry(r){
+  if(r.expires)return ruToDate(r.expires);
+  if(r.period){const parts=r.period.split("-");return ruToDate(parts[1]||parts[0]);}
+  return null;
+}
+function goalStart(r){
+  if(r.created)return ruToDate(r.created);
+  if(r.period){const parts=r.period.split("-");return ruToDate(parts[0]);}
+  return null;
+}
+// Опорное окно для «Памятки»: выбранная неделя (в шапке), чтобы при просмотре
+// прошлого периода видеть памятки того периода, а сегодня — только актуальные.
+function goalRefBounds(){
+  const[a,z]=weekDates(clamp(st.cur,0,DATA.weeks.length-1));
+  if(a&&z)return[a,eod(z)];
+  const now=new Date();now.setHours(0,0,0,0);
+  return[now,eod(now)];
+}
+// Статус памятки относительно опорного окна: active | expired | future.
+function goalStatus(r,refA,refZ){
+  const start=goalStart(r);
+  const exp=goalExpiry(r);
+  if(exp&&eod(exp)<refA)return"expired";
+  if(start&&start>refZ)return"future";
+  return"active";
+}
 function recordsForDay(ru){
   return RECORDS.filter(r=>isDated(r)&&r.date===ru)
+    .filter(matchesThemes)
+    .filter(matchesPris)
     .filter(matchesTags)
-    .filter(r=>!st.fType||r.type===st.fType)
     .filter(r=>!st.term||recordMatches(r))
     .sort((a,b)=>{
       const ta=minutesOf(a.time), tb=minutesOf(b.time);
@@ -1333,7 +1399,7 @@ function markClass(r){
 
 /* ==== ОТРИСОВКА · кирпичики карточки ======================================== */
 // Фильтры считаются включёнными, когда сужен состав дел, а не период показа.
-function filtersOn(){return !!(st.term||st.fType||st.fTags.length);}
+function filtersOn(){return !!(st.term||st.fTypes.length||st.fPris.length||st.fTags.length);}
 function tagBtnHTML(t){
   const active=st.fTags.includes(t);
   return `<button type="button" class="tag${active?" active":""}" data-tag="${esc(t)}" aria-pressed="${active?"true":"false"}">#${esc(t)}</button>`;
@@ -1440,28 +1506,31 @@ function compareGoals(a,b){
   if(ea&&eb&&ea.getTime()!==eb.getTime())return ea.getTime()-eb.getTime();
   return goalCreatedTs(b)-goalCreatedTs(a)||(a.subject||"").localeCompare(b.subject||"","ru");
 }
+function themeBtnHTML(tp){
+  const cat=CATEGORY[tp]||CATEGORY["Своё"];
+  const active=st.fTypes.includes(tp);
+  return `<button type="button" class="theme-pill${active?" active":""}" data-theme-f="${esc(tp)}" aria-pressed="${active?"true":"false"}"><i style="--c:${cat.color}"></i>${esc(cat.label)}</button>`;
+}
 function renderGoalsTagBuckets(items,refA){
-  const byTag={};
+  // Группируем по Теме (type), а не по случайному первому тегу.
+  const byTheme={};
   items.forEach(r=>{
-    const key=(r.tags||[]).filter(t=>t!=="разобрать")[0]||"без метки";
-    (byTag[key]=byTag[key]||[]).push(r);
+    const key=r.type||"Своё";
+    (byTheme[key]=byTheme[key]||[]).push(r);
   });
-  // Сортируем группы по наивысшему приоритету внутри, затем по свежести (новые сверху),
-  // а при равных — по алфавиту.
-  const tags=Object.keys(byTag).sort((a,b)=>{
-    const pa=Math.min(...byTag[a].map(priRank));
-    const pb=Math.min(...byTag[b].map(priRank));
+  const themes=Object.keys(byTheme).sort((a,b)=>{
+    const pa=Math.min(...byTheme[a].map(priRank));
+    const pb=Math.min(...byTheme[b].map(priRank));
     if(pa!==pb)return pa-pb;
-    const ma=Math.max(...byTag[a].map(goalCreatedTs));
-    const mb=Math.max(...byTag[b].map(goalCreatedTs));
+    const ma=Math.max(...byTheme[a].map(goalCreatedTs));
+    const mb=Math.max(...byTheme[b].map(goalCreatedTs));
     return (mb-ma)||a.localeCompare(b,"ru");
   });
   let html="";
-  tags.forEach(tag=>{
-    const sorted=[...byTag[tag]].sort(compareGoals);
-    const badge=tag==="без метки"?`<span class="tag">#${esc(tag)}</span>`:tagBtnHTML(tag);
-    html+=`<div class="goals-tag">${badge}<div class="goals-items">`
-      +sorted.map(r=>goalCardHTML(r,refA)).join("")+`</div></div>`;
+  themes.forEach(tp=>{
+    const sorted=[...byTheme[tp]].sort(compareGoals);
+    html+=`<div class="goals-tag">${themeBtnHTML(tp)}<div class="goals-items">`
+      +sorted.map(r=>goalCardHTML(r,refA,true)).join("")+`</div></div>`;
   });
   return html;
 }
@@ -1506,8 +1575,9 @@ function renderGoalsGroup(items,refA,allowFoldOld){
 function renderGoals(){
   const[refA,refZ]=goalRefBounds();
   const loose=RECORDS.filter(r=>!isDated(r))
+    .filter(matchesThemes)
+    .filter(matchesPris)
     .filter(matchesTags)
-    .filter(r=>!st.fType||r.type===st.fType)
     .filter(r=>!st.term||recordMatches(r));
   const active=loose.filter(r=>goalStatus(r,refA,refZ)==="active");
   const expired=loose.filter(r=>goalStatus(r,refA,refZ)==="expired");
@@ -1560,8 +1630,9 @@ function goalCardHTML(r,refA,showTags){
 function spanBanner(){
   const[a,z]=visibleDateBounds();
   const loose=RECORDS.filter(r=>!isDated(r)).filter(r=>r.horizon!=="season")
+    .filter(matchesThemes)
+    .filter(matchesPris)
     .filter(matchesTags)
-    .filter(r=>!st.fType||r.type===st.fType)
     .filter(r=>!st.term||recordMatches(r))
     .filter(r=>{
       const[from,to]=(r.period||"").split("-");
@@ -1897,8 +1968,9 @@ function render(){
   $("filternote").hidden=!filtersOn();
   if(filtersOn()){
     const parts=[];
+    if(st.fTypes.length)parts.push(st.fTypes.join(", "));
+    if(st.fPris.length)parts.push(st.fPris.map(p=>p==="pin"?"★":"P"+p).join(", "));
     if(st.fTags.length)parts.push(st.fTags.map(t=>"#"+t).join(", "));
-    if(st.fType)parts.push(st.fType);
     if(st.term)parts.push("«"+st.term+"»");
     $("filternote-text").textContent="Фильтры: "+parts.join(" · ");
   }
@@ -1918,7 +1990,8 @@ const URL_FIELDS=[
   {key:"t",  get:()=>st.to,                       set:v=>st.to=v||""},
   {key:"q",  get:()=>st.term,                     set:v=>st.term=v||""},
   {key:"d",  get:()=>st.fDay,                     set:v=>st.fDay=v||""},
-  {key:"ty", get:()=>st.fType,                    set:v=>st.fType=v||""},
+  {key:"th", get:()=>st.fTypes.join(","),         set:v=>st.fTypes=v?v.split(",").filter(Boolean):[]},
+  {key:"pr", get:()=>st.fPris.join(","),          set:v=>st.fPris=v?v.split(",").filter(Boolean):[]},
   {key:"tg", get:()=>st.fTags.join(","),          set:v=>st.fTags=v?v.split(",").filter(Boolean):[]},
   {key:"m",  get:()=>st.view==="month"?st.monthPtr:"", set:v=>st.monthPtr=+v},
   {key:"p",  get:()=>st.pop?st.pop.join("."):"",  set:v=>{
@@ -1952,7 +2025,10 @@ function load(){
   const saved=(()=>{try{return JSON.parse(localStorage.getItem(KEY)||"{}");}catch{return{};}})();
   Object.keys(saved).forEach(k=>{ if(saved[k]!==undefined&&k in st)st[k]=saved[k]; });
   if(!Array.isArray(st.fTags))st.fTags=[];
+  if(!Array.isArray(st.fTypes))st.fTypes=[];
+  if(!Array.isArray(st.fPris))st.fPris=[];
   if(typeof saved.fTag==="string"&&saved.fTag&&!st.fTags.length)st.fTags=[saved.fTag];
+  if(typeof saved.fType==="string"&&saved.fType&&!st.fTypes.length)st.fTypes=[saved.fType];
 }
 
 /* ==== ПОДСКАЗКИ ПОИСКА ====================================================== */
@@ -1977,7 +2053,6 @@ function collectDictionaries(){
    до входа по паролю записей ещё нет, а списки нужны сразу. */
 function fillDictionaries(d){
   opts($("f-day"),DAYS,"Все дни");
-  opts($("f-type"),d.types,"Все дела");
 }
 
 /* Подсказки поиска — по показанным делам, местам и меткам. */
@@ -2041,34 +2116,39 @@ function bindSearch(d){
     st.term=it.dataset.v.toLowerCase();$("q").value=it.dataset.v;$("suggbox").classList.add("hidden");save();render();};
 }
 
-function toggleTag(tag){
-  if(!tag)return;
-  const i=st.fTags.indexOf(tag);
-  if(i>=0)st.fTags.splice(i,1); else st.fTags.push(tag);
+function toggleIn(arr,val){
+  if(!val)return;
+  const i=arr.indexOf(val);
+  if(i>=0)arr.splice(i,1); else arr.push(val);
   save();render();
 }
+const toggleTag=t=>toggleIn(st.fTags,t);
+const toggleTheme=t=>toggleIn(st.fTypes,t);
+const togglePri=p=>toggleIn(st.fPris,p);
 
-/* Фильтры: метки-фасеты, день, дело. */
+/* Фильтры: темы, приоритеты, метки-фасеты, день. */
 function bindFilters(d){
-  const onTagClick=e=>{
+  const onFacetClick=e=>{
     const more=e.target.closest("[data-facets-more]");
     if(more){e.stopPropagation();_facetsExpanded=!_facetsExpanded;fillTagFilter();return;}
+    const th=e.target.closest("[data-theme-f]");
+    if(th){e.stopPropagation();toggleTheme(th.dataset.themeF);return;}
+    const pr=e.target.closest("[data-pri-f]");
+    if(pr){e.stopPropagation();togglePri(pr.dataset.priF);return;}
     const btn=e.target.closest("[data-tag]");
-    if(!btn)return;
-    e.stopPropagation();
-    toggleTag(btn.dataset.tag);
+    if(btn){e.stopPropagation();toggleTag(btn.dataset.tag);}
   };
-  $("f-tags").addEventListener("click",onTagClick);
-  $("facet-bar").addEventListener("click",onTagClick);
+  [$("f-themes"),$("f-pri"),$("f-tags"),$("facet-bar")].forEach(el=>{if(el)el.addEventListener("click",onFacetClick);});
+  $("f-themes-clear").onclick=()=>{st.fTypes=[];save();render();};
+  $("f-pri-clear").onclick=()=>{st.fPris=[];save();render();};
   $("f-tags-clear").onclick=()=>{st.fTags=[];save();render();};
   $("f-day").onchange=e=>{st.fDay=e.target.value;save();render();};
-  $("f-type").onchange=e=>{st.fType=e.target.value;save();render();};
   [$("reset"),$("reset-inline")].forEach(b=>b.onclick=resetFilters);
 }
 
 /* Сброс поиска и фильтров — одинаковый для кнопки в меню и плашки над расписанием. */
 function resetFilters(){
-  st.term=st.fDay=st.fType=st.from=st.to="";st.fTags=[];st.scope="sem";
+  st.term=st.fDay=st.from=st.to="";st.fTypes=[];st.fPris=[];st.fTags=[];st.scope="sem";
   restoreInputs();save();show();
 }
 
@@ -2120,9 +2200,11 @@ function bindShare(){
   $("burger").onclick=()=>setNav(!document.body.classList.contains("nav-open"));
 }
 
-/* Клики по сетке недели и месяца и по #меткам на карточках. */
+/* Клики по сетке недели и месяца, по темам и #меткам на карточках. */
 function bindGrid(){
   const onClick=e=>{
+    const thBtn=e.target.closest("button[data-theme-f]");
+    if(thBtn){e.stopPropagation();toggleTheme(thBtn.dataset.themeF);return;}
     const tagBtn=e.target.closest("button[data-tag]");
     if(tagBtn){e.stopPropagation();toggleTag(tagBtn.dataset.tag);return;}
     const cell=e.target.closest("[data-day]");
@@ -2143,6 +2225,37 @@ function syncPeriodInputs(){
   $("to").value=isoDate(z);
 }
 function fillTagFilter(){
+  // 1. Темы
+  const themes=themeFacets();
+  const thBox=$("f-themes"), thWrap=$("f-themes-wrap"), thClr=$("f-themes-clear");
+  if(thBox){
+    thBox.innerHTML=themes.map(({type,count})=>{
+      const cat=CATEGORY[type]||CATEGORY["Своё"];
+      const active=st.fTypes.includes(type);
+      return `<button type="button" class="fchip${active?" active":""}" data-theme-f="${esc(type)}" aria-pressed="${active?"true":"false"}">`
+        +`<span class="fchip-dot" style="background:${cat.color}" aria-hidden="true"></span>`
+        +`<span class="fchip-t">${esc(cat.label)}</span><span class="fchip-n">${count}</span></button>`;
+    }).join("");
+  }
+  if(thWrap)thWrap.hidden=!themes.length;
+  if(thClr)thClr.hidden=!st.fTypes.length;
+
+  // 2. Приоритеты
+  const pris=priFacets();
+  const prBox=$("f-pri"), prWrap=$("f-pri-wrap"), prClr=$("f-pri-clear");
+  if(prBox){
+    prBox.innerHTML=pris.map(({key,label,count})=>{
+      const active=st.fPris.includes(key);
+      const dotCls=key==="pin"?"p1":"p"+key;
+      return `<button type="button" class="fchip${active?" active":""}" data-pri-f="${esc(key)}" aria-pressed="${active?"true":"false"}">`
+        +`<span class="fchip-dot ${dotCls}" aria-hidden="true"></span>`
+        +`<span class="fchip-t">${esc(label)}</span><span class="fchip-n">${count}</span></button>`;
+    }).join("");
+  }
+  if(prWrap)prWrap.hidden=!pris.length;
+  if(prClr)prClr.hidden=!st.fPris.length;
+
+  // 3. Метки (топ-6 релевантных + остальные под «+ ещё N»)
   const facets=tagFacets();
   const visible=_facetsExpanded||facets.length<=FACET_LIMIT
     ? facets
@@ -2165,18 +2278,26 @@ function fillTagFilter(){
   if(box)box.innerHTML=chipsHTML;
   if(wrap)wrap.hidden=!facets.length;
   if(clear)clear.hidden=!st.fTags.length;
+
+  // Узкий экран: единая быстрая полоса тем + приоритетов + меток
   const bar=$("facet-bar");
   if(bar){
-    bar.innerHTML=chipsHTML+(st.fTags.length?`<button type="button" class="fchip-clear" id="facet-bar-clear">сброс</button>`:"");
-    bar.hidden=!facets.length;
+    const barThemes=themes.map(({type,count})=>{
+      const cat=CATEGORY[type]||CATEGORY["Своё"];
+      const active=st.fTypes.includes(type);
+      return `<button type="button" class="fchip${active?" active":""}" data-theme-f="${esc(type)}" aria-pressed="${active?"true":"false"}">`
+        +`<span class="fchip-dot" style="background:${cat.color}" aria-hidden="true"></span>`
+        +`<span class="fchip-t">${esc(cat.label)}</span><span class="fchip-n">${count}</span></button>`;
+    }).join("");
+    const anyActive=st.fTypes.length||st.fPris.length||st.fTags.length;
+    bar.innerHTML=barThemes+chipsHTML+(anyActive?`<button type="button" class="fchip-clear" id="facet-bar-clear">сброс</button>`:"");
+    bar.hidden=!(themes.length||facets.length);
     const bc=$("facet-bar-clear");
-    if(bc)bc.onclick=()=>{st.fTags=[];save();render();};
+    if(bc)bc.onclick=()=>{st.fTypes=[];st.fPris=[];st.fTags=[];save();render();};
   }
 }
 function restoreInputs(){
-  $("q").value=st.term;$("f-day").value=st.fDay;$("f-type").value=st.fType;
-  // Свой период не задан — показываем в полях тот, что и так открыт: пустые поля
-  // рядом с непустым расписанием читаются как «период не выбран».
+  $("q").value=st.term;$("f-day").value=st.fDay;
   syncPeriodInputs();
 }
 
