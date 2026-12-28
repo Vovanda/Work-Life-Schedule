@@ -27,6 +27,7 @@
 
 import argparse
 import base64
+import datetime
 import getpass
 import json
 import os
@@ -255,9 +256,57 @@ def guess_horizon(args, prev):
     return "season"
 
 
+def parse_ttl(ttl, base_ru):
+    """«14d» / «2w» / «3m» от даты создания -> ДД.ММ.ГГГГ."""
+    if not ttl:
+        return ""
+    m = re.match(r"^(\d+)\s*([dwmднм])$", ttl.strip().lower())
+    if not m:
+        raise SystemExit("формат --ttl: число и единица, например 14d, 2w, 3m")
+    n, unit = int(m.group(1)), m.group(2)
+    days = n * (7 if unit in ("w", "н") else 30 if unit in ("m", "м") else 1)
+    if base_ru and DATE_RE.match(base_ru):
+        d, mo, y = (int(x) for x in base_ru.split("."))
+        base = datetime.date(y, mo, d)
+    else:
+        base = datetime.date.today()
+    return (base + datetime.timedelta(days=days)).strftime("%d.%m.%Y")
+
+
+def parse_priority(val):
+    """«0..3» или «p0..p3» -> int 0..3; пустая строка снимает приоритет."""
+    s = str(val).strip().lower()
+    if not s:
+        return None
+    if s.startswith("p"):
+        s = s[1:]
+    if s not in ("0", "1", "2", "3"):
+        raise SystemExit("приоритет --priority: 0..3 (или p0..p3), пустая строка — снять")
+    return int(s)
+
+
 def build(args, prev=None):
     """Дело: одно и то же для цели, задачи и пункта расписания — см. docs/model.md."""
+    is_new = prev is None
     prev = prev or {}
+    created = args.created if args.created is not None else prev.get("created", "")
+    if not created and is_new:
+        created = datetime.date.today().strftime("%d.%m.%Y")
+    if created and not DATE_RE.match(created):
+        raise SystemExit("дата создания (--created) в формате ДД.ММ.ГГГГ")
+    expires = args.expires if args.expires is not None else prev.get("expires", "")
+    if getattr(args, "ttl", None):
+        expires = parse_ttl(args.ttl, created)
+    if expires and not DATE_RE.match(expires):
+        raise SystemExit("срок актуальности (--expires) в формате ДД.ММ.ГГГГ")
+    pinned = bool(prev.get("pinned", False))
+    if getattr(args, "pin", False):
+        pinned = True
+    if getattr(args, "unpin", False):
+        pinned = False
+    priority = prev.get("priority")
+    if getattr(args, "priority", None) is not None:
+        priority = parse_priority(args.priority)
     record = {
         "id": prev.get("id") or str(uuid.uuid4()),
         "horizon": guess_horizon(args, prev),
@@ -278,6 +327,14 @@ def build(args, prev=None):
         "skip": sorted(set((prev.get("skip") or []) + list(args.skip or []))),
         "move": {**(prev.get("move") or {}), **parse_moves(args.move)},
     }
+    if created:
+        record["created"] = created
+    if expires:
+        record["expires"] = expires
+    if pinned:
+        record["pinned"] = True
+    if priority is not None:
+        record["priority"] = priority
     # Обязательное зависит только от горизонта — в этом весь смысл модели.
     if not record["subject"]:
         raise SystemExit("обязателен --subject")
@@ -309,7 +366,12 @@ def show(records):
         if horizon in ("week", "month"):
             when = f"{'неделя' if horizon == 'week' else 'месяц'} {record.get('period', '')}"
         elif horizon == "season":
-            when = "без срока"
+            parts = []
+            if record.get("created"):
+                parts.append(f"с {record['created']}")
+            if record.get("expires"):
+                parts.append(f"до {record['expires']}")
+            when = " ".join(parts) if parts else "без срока"
         elif horizon == "day":
             when = "в течение дня"
         else:
@@ -326,7 +388,13 @@ def show(records):
                 when += f", кроме {', '.join(record['skip'])}"
             if record.get("move"):
                 when += ", перенос " + ", ".join(f"{a}→{b}" for a, b in record["move"].items())
-        print(f"{record.get('date') or '..........'}  {when}  {record['subject']}"
+        marks = []
+        if record.get("pinned"):
+            marks.append("📌")
+        if record.get("priority") is not None:
+            marks.append(f"P{record['priority']}")
+        prefix = (" ".join(marks) + " ") if marks else ""
+        print(f"{record.get('date') or '..........'}  {when}  {prefix}{record['subject']}"
               f"  [{record.get('type', '')}]{who}{where}  ({record['id'][:8]})")
         if record.get("tags"):
             print("      " + " ".join("#" + t for t in record["tags"]))
@@ -339,7 +407,8 @@ def show(records):
 BLANK = {"subject": None, "date": None, "time": None, "duration": None, "type": None,
          "room": None, "note": None, "tag": None, "horizon": None, "period": None,
          "parent": None, "repeat": None, "until": None,
-         "skip": None, "move": None}
+         "skip": None, "move": None, "created": None, "expires": None, "ttl": None,
+         "pin": False, "unpin": False, "priority": None}
 
 
 def applies_on(record, date):
@@ -405,6 +474,12 @@ def main():
         p.add_argument("--skip", action="append", help="отменить одно повторение: ДД.ММ.ГГГГ")
         p.add_argument("--move", action="append",
                        help="перенести одно повторение: ДД.ММ.ГГГГ=ДД.ММ.ГГГГ")
+        p.add_argument("--created", help="дата создания, ДД.ММ.ГГГГ (по умолчанию сегодня)")
+        p.add_argument("--expires", help="срок актуальности памятки, ДД.ММ.ГГГГ (пустая строка — снять)")
+        p.add_argument("--ttl", help="срок жизни от создания: например 14d, 2w, 3m")
+        p.add_argument("--pin", action="store_true", help="закрепить наверху")
+        p.add_argument("--unpin", action="store_true", help="открепить")
+        p.add_argument("--priority", help="приоритет 0..3 (или p0..p3; пустая строка — снять)")
 
     for name, help_text in (("list", "показать записи"), ("add", "добавить"),
                             ("done", "отметить сделанным"), ("undone", "снять отметку"),
