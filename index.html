@@ -804,23 +804,23 @@ async function restoreKey(){
   const raw = localStorage.getItem(SESSION_KEY);
   if (!raw) return false;
   cryptoKey = await crypto.subtle.importKey('raw', unb64(raw), 'AES-GCM', true, ['encrypt', 'decrypt']);
-  const index = await fetchJSON(INDEX_URL);
+  const [index, mine] = await Promise.all([fetchJSON(INDEX_URL), fetchJSON(DATA_URL)]);
   // Файлы перевыпустили с другой солью — старый ключ к ним уже не подойдёт.
   if (index && index.salt !== localStorage.getItem(SESSION_SALT)) return false;
-  return openVault(index);
+  return openVault(index, mine);
 }
 
 // Вход: хэш пускает внутрь, ключ выводится из того же пароля и соли индекса.
 async function unlock(password){
-  const index = await fetchJSON(INDEX_URL);
+  const [index, mine] = await Promise.all([fetchJSON(INDEX_URL), fetchJSON(DATA_URL)]);
   const salt = index ? index.salt : b64(crypto.getRandomValues(new Uint8Array(16)));
   cryptoKey = await deriveKey(password, unb64(salt));
   await rememberKey(salt);
-  return openVault(index);
+  return openVault(index, mine);
 }
 
 // Нет файлов — просто нет личных записей: сайт остаётся расписанием группы.
-async function openVault(index){
+async function openVault(index, preloadedMine){
   RECORD_INDEX = null; FRAGMENTS = null; RECORD_CACHE.clear();
   if (!index || !index.index) return true;
   try{
@@ -829,7 +829,7 @@ async function openVault(index){
     console.error('Индекс не расшифровался:', e);
     return true;
   }
-  const mine = await fetchJSON(DATA_URL);
+  const mine = preloadedMine !== undefined ? preloadedMine : await fetchJSON(DATA_URL);
   FRAGMENTS = mine && Array.isArray(mine.items) ? mine.items : [];
 
   // Локальный слой дополняет боевой, а не подменяет: у него та же соль, значит
@@ -1188,17 +1188,20 @@ async function loadRecords(fromRu,toRu){
   RECORDS=[];
   if(!RECORD_INDEX||!FRAGMENTS)return;
   const from=dateKey(fromRu), to=dateKey(toRu);
+  const todayK=dateKey(new Date().toLocaleDateString("ru-RU"));
+  const activeEntries=[], pastEntries=[];
   for(const entry of RECORD_INDEX){
     const key=dateKey(entry.d);
-    // Бессрочные дела и правила повторения не привязаны к окну: первое должно
-    // быть видно всегда, второе начинается раньше показанного отрезка, но
-    // действует внутри него.
-    // Дела со сроком, но без дня (неделя, месяц) начинаются раньше показанного
-    // отрезка, а действуют внутри него — их тоже берём и отсеиваем по периоду.
     if(!["season","repeat","week","month"].includes(entry.h)){
       if(key<from)continue;
-      if(key>to)break;                     // дальше только более поздние
+      if(key>to)break;
     }
+    if(!key || key>=todayK) activeEntries.push(entry);
+    else pastEntries.push(entry);
+  }
+  // Настоящее и будущее расшифровываем первыми и параллельно через Promise.all
+  const ordered=[...activeEntries,...pastEntries];
+  const decoded=await Promise.all(ordered.map(async entry=>{
     const cacheKey=Array.isArray(entry.i)?entry.i.join(","):entry.i;
     let record=RECORD_CACHE.get(cacheKey);
     if(record===undefined){
@@ -1206,6 +1209,9 @@ async function loadRecords(fromRu,toRu){
       catch(e){ console.error("Фрагмент",entry.i,"не расшифровался:",e); record=null; }
       RECORD_CACHE.set(cacheKey,record);
     }
+    return record;
+  }));
+  for(const record of decoded){
     if(!record)continue;
     if(record.repeat)RECORDS.push(...expandRepeat(record,fromRu,toRu));
     else RECORDS.push(record);
