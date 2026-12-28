@@ -393,6 +393,8 @@ def show(records):
             if record.get("move"):
                 when += ", перенос " + ", ".join(f"{a}→{b}" for a, b in record["move"].items())
         marks = []
+        if record.get("date") and record["date"] in (record.get("done") or []):
+            marks.append("✓")
         if record.get("pinned"):
             marks.append("📌")
         if record.get("priority") is not None:
@@ -437,6 +439,189 @@ def ruk(text):
     """ДД.ММ.ГГГГ -> ГГГГММДД: такие строки сравниваются как даты."""
     parts = (text or "").split(".")
     return parts[2] + parts[1] + parts[0] if len(parts) == 3 else ""
+
+
+def parse_ru_date(text):
+    if not text or not DATE_RE.match(text):
+        return None
+    d, m, y = (int(x) for x in text.split("."))
+    return datetime.date(y, m, d)
+
+
+def fmt_ru(d):
+    return d.strftime("%d.%m.%Y")
+
+
+def record_expiry(record):
+    if record.get("expires"):
+        return parse_ru_date(record["expires"])
+    if record.get("period"):
+        parts = record["period"].split("-")
+        return parse_ru_date(parts[-1])
+    return None
+
+
+def record_created(record):
+    if record.get("created"):
+        return parse_ru_date(record["created"])
+    if record.get("period"):
+        return parse_ru_date(record["period"].split("-")[0])
+    return None
+
+
+def format_brief_line(record, date_str="", extra=""):
+    marks = []
+    if record.get("pinned"):
+        marks.append("📌")
+    if record.get("priority") is not None:
+        marks.append(f"P{record['priority']}")
+    t = f" {record['time']}" if record.get("time") else ""
+    prefix = (" ".join(marks) + " ") if marks else ""
+    tags = (" " + " ".join("#" + x for x in record.get("tags") or [])) if record.get("tags") else ""
+    tail = f"  — {extra}" if extra else ""
+    when = f"{date_str}{t}" if date_str else "памятка"
+    return f"  {when}  {prefix}{record['subject']} [{record.get('type', '')}]{tags} ({record['id'][:8]}){tail}"
+
+
+def run_brief(records, today, back_days, ahead_days, anchor_days, ttl_warn_days):
+    """Обзор на 360°: назад (незакрыто/закрыто), вперёд (ближайшее + P0/P1 якоря) и памятки с TTL."""
+    back_start = today - datetime.timedelta(days=back_days)
+    ahead_end = today + datetime.timedelta(days=ahead_days)
+    anchor_end = today + datetime.timedelta(days=anchor_days)
+    stale_cutoff = today - datetime.timedelta(days=60)
+
+    missed_oneoff = []
+    missed_repeats = []
+    done_recent = []
+    upcoming = []
+    far_anchors = []
+
+    for r in records:
+        h = r.get("horizon", "time")
+        if h not in ("time", "day"):
+            continue
+        done_set = set(r.get("done") or [])
+        if r.get("repeat"):
+            # Считаем пропуски и закрытия повтора за back_days..вчера и ближайшие срабатывания.
+            start = parse_ru_date(r.get("date"))
+            stop = parse_ru_date(r["repeat"].get("until"))
+            if not start or not stop:
+                continue
+            skip = set(r.get("skip") or [])
+            moves = r.get("move") or {}
+            past_total = past_done = 0
+            last_missed = ""
+            d = max(start, back_start)
+            while d < today and d <= stop:
+                ru = fmt_ru(d)
+                if d.weekday() in r["repeat"]["days"] and ru not in skip:
+                    eff = moves.get(ru, ru)
+                    past_total += 1
+                    if eff in done_set:
+                        past_done += 1
+                    else:
+                        last_missed = eff
+                d += datetime.timedelta(days=1)
+            if past_total and past_done < past_total:
+                missed_repeats.append((r, past_done, past_total, last_missed))
+            elif past_total and past_done == past_total:
+                done_recent.append((fmt_ru(min(today - datetime.timedelta(days=1), stop)), r, f"повтор {past_done}/{past_total}"))
+
+            d = max(start, today)
+            end = min(stop, ahead_end)
+            while d <= end:
+                ru = fmt_ru(d)
+                if d.weekday() in r["repeat"]["days"] and ru not in skip:
+                    eff = moves.get(ru, ru)
+                    eff_d = parse_ru_date(eff)
+                    if eff_d and today <= eff_d <= ahead_end:
+                        upcoming.append((eff_d, r, eff in done_set))
+                d += datetime.timedelta(days=1)
+        else:
+            dt = parse_ru_date(r.get("date"))
+            if not dt:
+                continue
+            ru = r["date"]
+            is_done = ru in done_set
+            if back_start <= dt < today:
+                if is_done:
+                    done_recent.append((ru, r, ""))
+                else:
+                    missed_oneoff.append((dt, r))
+            elif today <= dt <= ahead_end:
+                if dt == today and is_done:
+                    done_recent.append((ru, r, "сегодня"))
+                upcoming.append((dt, r, is_done))
+            elif ahead_end < dt <= anchor_end:
+                pri = r.get("priority")
+                if r.get("pinned") or (isinstance(pri, int) and pri <= 1):
+                    far_anchors.append((dt, r))
+
+    # Памятки (season / week / month) без привязки к дню: проверяем TTL и свежесть!
+    memos_warn = []
+    memos_active = []
+    memos_expired_recent = []
+    for r in records:
+        if r.get("horizon", "time") in ("time", "day"):
+            continue
+        exp = record_expiry(r)
+        cre = record_created(r)
+        if exp:
+            delta = (exp - today).days
+            if delta < 0:
+                if -back_days <= delta:
+                    memos_expired_recent.append((delta, r))
+            elif delta <= ttl_warn_days:
+                memos_warn.append((delta, r))
+            else:
+                memos_active.append((delta, r))
+        else:
+            # Бессрочные: показываем закреплённые, с приоритетом или свежие (<=60 дней).
+            if r.get("pinned") or r.get("priority") is not None or not cre or cre >= stale_cutoff:
+                memos_active.append((9999, r))
+
+    print(f"=== СВОДКА КАЛЕНДАРЯ на {fmt_ru(today)} (назад {back_days}д · вперёд {ahead_days}д · якоря {anchor_days}д) ===")
+
+    print(f"\n[1] НАЗАД — НЕЗАКРЫТОЕ ({len(missed_oneoff)} разовых, {len(missed_repeats)} повторов):")
+    if not missed_oneoff and not missed_repeats:
+        print("  нет хвостов")
+    for dt, r in sorted(missed_oneoff, key=lambda x: x[0]):
+        ago = (today - dt).days
+        print(format_brief_line(r, fmt_ru(dt), f"просрочено {ago}д — уточнить статус"))
+    for r, done_n, tot_n, last_m in missed_repeats:
+        print(format_brief_line(r, f"повтор {done_n}/{tot_n}", f"не отмечено, посл. {last_m}"))
+
+    print(f"\n[2] НАЗАД — ЗАКРЫТОЕ ({len(done_recent)}):")
+    if not done_recent:
+        print("  пусто")
+    for ru, r, extra in done_recent[-10:]:
+        print("  ✓" + format_brief_line(r, ru, extra)[1:])
+
+    print(f"\n[3] СЕГОДНЯ И БЛИЖАЙШИЕ {ahead_days} ДНЕЙ ({len(upcoming)}):")
+    if not upcoming:
+        print("  пусто")
+    for dt, r, is_done in sorted(upcoming, key=lambda x: (x[0], x[1].get("time") or "99:99", 0 if x[1].get("pinned") else 1, x[1].get("priority") if isinstance(x[1].get("priority"), int) else 99)):
+        mark = "✓" if is_done else "·"
+        print(f"  {mark}" + format_brief_line(r, fmt_ru(dt))[1:])
+
+    print(f"\n[4] ДАЛЬНИЕ ЯКОРЯ P0/P1/📌 (+{ahead_days + 1}..+{anchor_days}д, {len(far_anchors)}):")
+    if not far_anchors:
+        print("  нет")
+    for dt, r in sorted(far_anchors, key=lambda x: x[0]):
+        left = (dt - today).days
+        print(format_brief_line(r, fmt_ru(dt), f"через {left}д"))
+
+    print(f"\n[5] ПАМЯТКИ И TTL (горящие/истёкшие: {len(memos_warn) + len(memos_expired_recent)}, активные: {len(memos_active)}):")
+    for delta, r in sorted(memos_expired_recent, key=lambda x: x[0]):
+        print(format_brief_line(r, f"до {fmt_ru(record_expiry(r))}", f"ИСТЕКЛА {-delta}д назад — закрыть или продлить!"))
+    for delta, r in sorted(memos_warn, key=lambda x: x[0]):
+        print(format_brief_line(r, f"до {fmt_ru(record_expiry(r))}", f"СКОРО ИСТЕКАЕТ: осталось {delta}д"))
+    for delta, r in sorted(memos_active, key=lambda x: (0 if x[1].get("pinned") else 1, x[1].get("priority") if isinstance(x[1].get("priority"), int) else 99, x[0])):
+        exp = record_expiry(r)
+        info = f"осталось {delta}д (до {fmt_ru(exp)})" if exp else "бессрочно"
+        print(format_brief_line(r, "", info))
+    if not (memos_expired_recent or memos_warn or memos_active):
+        print("  нет активных памяток")
 
 
 def find(records, ident):
@@ -485,7 +670,8 @@ def main():
         p.add_argument("--unpin", action="store_true", help="открепить")
         p.add_argument("--priority", help="приоритет 0..3 (или p0..p3; пустая строка — снять)")
 
-    for name, help_text in (("list", "показать записи"), ("add", "добавить"),
+    for name, help_text in (("list", "показать записи"), ("brief", "сводка 360°: хвосты, закрытое, ближайшее, якоря и TTL памяток"),
+                            ("add", "добавить"),
                             ("done", "отметить сделанным"), ("undone", "снять отметку"),
                             ("edit", "изменить"), ("rm", "удалить"),
                             ("import", "залить распорядок из json-файла")):
@@ -496,8 +682,13 @@ def main():
         if name == "list":
             p.add_argument("--from", dest="date_from", help="с этой даты")
             p.add_argument("--to", dest="date_to", help="по эту дату")
-        if name == "list":
             p.add_argument("--filter-tag", dest="filter_tag", help="только записи с этой меткой")
+        if name == "brief":
+            p.add_argument("--today", help="опорная дата ДД.ММ.ГГГГ (по умолчанию сегодня)")
+            p.add_argument("--back", type=int, default=14, help="сколько дней назад смотреть хвосты (по умолчанию 14)")
+            p.add_argument("--ahead", type=int, default=7, help="ближайшие дни подробно (по умолчанию 7)")
+            p.add_argument("--anchors", type=int, default=35, help="горизонт дальних P0/P1/📌 якорей (по умолчанию 35)")
+            p.add_argument("--ttl-warn", type=int, default=14, help="порог предупреждения по TTL памяток в днях (по умолчанию 14)")
         if name in ("edit", "rm"):
             p.add_argument("--id", required=True)
         if name in ("done", "undone"):
@@ -513,6 +704,13 @@ def main():
 
     args = parser.parse_args()
     key, records, salt = load(read_password(args.password), args.local)
+
+    if args.cmd == "brief":
+        today = parse_ru_date(args.today) if args.today else datetime.date.today()
+        if not today:
+            raise SystemExit("дата --today в формате ДД.ММ.ГГГГ")
+        run_brief(records, today, args.back, args.ahead, args.anchors, args.ttl_warn)
+        return
 
     if args.cmd == "list":
         chosen = records
