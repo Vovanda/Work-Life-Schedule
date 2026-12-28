@@ -379,6 +379,9 @@ def build(args, prev=None):
     why = args.why if getattr(args, "why", None) is not None else prev.get("why", "")
     if why:
         record["why"] = why
+    short = args.short if getattr(args, "short", None) is not None else prev.get("short", "")
+    if short:
+        record["short"] = short.strip()
     # Обязательное зависит только от горизонта — в этом весь смысл модели.
     if not record["subject"]:
         raise SystemExit("обязателен --subject")
@@ -452,7 +455,7 @@ def show(records):
 
 # Поля записи со значениями по умолчанию: import отдаёт их в build() тем же
 # набором, что и разбор командной строки, поэтому расходиться им негде.
-BLANK = {"subject": None, "date": None, "time": None, "duration": None, "type": None,
+BLANK = {"subject": None, "short": None, "date": None, "time": None, "duration": None, "type": None,
          "room": None, "note": None, "why": None, "tag": None, "horizon": None, "period": None,
          "parent": None, "repeat": None, "until": None,
          "skip": None, "move": None, "created": None, "expires": None, "ttl": None,
@@ -689,6 +692,7 @@ def main():
 
     def fields(p):
         p.add_argument("--subject", help="что за дело")
+        p.add_argument("--short", help="1–2 главных слова для чипов Недели и Месяца (иначе выберется автоматически)")
         p.add_argument("--date", help="ДД.ММ.ГГГГ")
         p.add_argument("--time", help="ЧЧ:ММ, начало дела")
         p.add_argument("--duration", help="сколько минут займёт — нужно, чтобы видеть наложения")

@@ -1477,6 +1477,47 @@ function tagBtnHTML(t){
   const active=st.fTags.includes(t);
   return `<button type="button" class="tag${active?" active":""}" data-tag="${esc(t)}" aria-pressed="${active?"true":"false"}">#${esc(t)}</button>`;
 }
+// Главное слово (или явное r.short) для узких чипов «Недели» и «Месяца».
+// В «Списке», «Дне» и тултипе всегда остаётся полное название r.subject.
+const CHIP_FILLERS=new Set([
+  "сделать","доделать","собрать","купить","посмотреть","найти","напомнить",
+  "отправить","скинуть","позвонить","поздравить","прочитать","прочесть",
+  "придумать","составить","приготовить","подготовить","выложить","рассказать",
+  "поездка","утром","вечером","днём","днем","ночью","выходить","выйти","пойти",
+  "занимаюсь","начать","проверить","закрыть","отключить","получить","зубрить",
+  "сфоткать","померить","работать","работаем","празднуем","смотрим","готовим",
+  "готовимся","поставить","убрать","вынести","помыть","налить","открыть",
+  "загнать","выпустить","насыпать","раздать","записать","посолить",
+  "редакция","редактировать","подредактировать","сгенерить","выбрать","определить",
+  "продумать","заплести","поехать","ехать","едем","приезжаем","новогоднее",
+  "новогодний","новогодняя","новогодние","утренняя","утренний","покупка",
+  "и","в","во","на","к","ко","с","со","по","для","про","от","до","у","о","об",
+  "не","чтобы","нужно","надо","также","ещё","еще","потом","уже","свой","свою",
+  "свои","себе","мне","нам","их","его","её","ее","два","две","пару","все","всё",
+  "раз","час","полчаса","завтра","сегодня","дома","квартиру","квартиры"
+]);
+const CHIP_ALIAS={
+  "доубрать":"Уборка","доубраться":"Уборка","доукрасить":"Украшение","кушать":"Готовка"
+};
+function shortLabel(r){
+  const explicit=(r.short||"").trim();
+  if(explicit)return explicit;
+  const raw=(r.subject||"").trim();
+  if(!raw||raw.length<=13)return raw;
+  const words=raw.replace(/[«»"'()[\]]/g," ").split(/[\s,;:—–/+]+/).filter(Boolean);
+  for(let i=0;i<words.length;i++){
+    const w=words[i];
+    const low=w.toLowerCase().replace(/ё/g,"е");
+    if(low.length<2||/^\d+([.,:]\d+)?$/.test(low))continue;
+    if(CHIP_ALIAS[low])return CHIP_ALIAS[low];
+    if(CHIP_FILLERS.has(low))continue;
+    if((low==="новый"||low==="новая"||low==="новые")&&words[i+1]){
+      return w[0].toUpperCase()+w.slice(1)+" "+words[i+1];
+    }
+    return w[0].toUpperCase()+w.slice(1);
+  }
+  return words[0]||raw;
+}
 // Компактный чип для недели и месяца — те же классы, что у пар, поэтому под
 // сетку не нужно ни одного нового CSS-правила.
 function chipHTML(r,clash){
@@ -1485,13 +1526,12 @@ function chipHTML(r,clash){
   // Полное время остаётся в подсказке.
   const start=recordTime(r).split("–")[0];
   const done=isDone(r);
-  // В клетке стоит само название, а не аббревиатура: «ДМЛК» вместо «Достать
-  // мясо из ларя» не читается, а подсказка на телефоне недоступна.
+  const label=shortLabel(r);
   const priPrefix=(r.pinned?"★ ":"")+(typeof r.priority==="number"&&r.priority<=1?`P${r.priority} `:"");
   const isPri=!!(r.pinned||(typeof r.priority==="number"&&r.priority<=1));
   return `<div class="mline chip${clash?" clash":""}${done?" chip-done":""}${isPri?" is-pri":""}" title="${esc(r.subject)}${typeof r.priority==="number"?" · P"+r.priority:""}${recordTime(r)?" · "+esc(recordTime(r)):""}${done?" · сделано":""}${r.why?" · Зачем: "+esc(r.why):""}${r.note?" · "+esc(r.note):""}">`
     +`${start?`<span class="mtime">${esc(start)}</span>`:""}`
-    +`<span class="mabbr mtask" style="background:${cat.color}">${priPrefix?`<span class="mpri">${esc(priPrefix)}</span>`:""}${esc(r.subject)}</span></div>`;
+    +`<span class="mabbr mtask" style="background:${cat.color}">${priPrefix?`<span class="mpri">${esc(priPrefix)}</span>`:""}${esc(label)}</span></div>`;
 }
 
 /* Карточка дела. Галочка — единственное, что здесь можно нажать: отметку ставит
