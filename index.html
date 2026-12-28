@@ -191,7 +191,26 @@
   .side-btn:hover{background:var(--panel-2)}
   .side-btn.active{background:linear-gradient(90deg,var(--blue),var(--mint));color:var(--on-accent)}
   .side-field{display:flex;flex-direction:column;gap:5px;margin:10px 0}
-  .side-field label{font-size:11.5px;color:var(--muted);font-weight:600;padding-left:10px;line-height:1.2}
+  .side-field label,.side-flab{display:flex;align-items:center;justify-content:space-between;
+    font-size:11.5px;color:var(--muted);font-weight:600;padding-left:10px;line-height:1.2}
+  .fchips{display:flex;flex-wrap:wrap;gap:5px;padding:2px 0}
+  .fchip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:4px 8px;
+    border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    font-family:inherit;font-size:11.5px;font-weight:700;line-height:1.2;cursor:pointer;
+    transition:background .15s,border-color .15s,color .15s}
+  .fchip:hover{background:var(--panel-2);border-color:var(--blue)}
+  .fchip.active{background:linear-gradient(90deg,var(--blue),var(--mint));border-color:transparent;
+    color:var(--on-accent);box-shadow:0 1px 4px rgba(80,60,90,.14)}
+  .fchip-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fchip-n{font-size:10px;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums;flex:none}
+  .fchip-clear{border:0;background:none;padding:0 4px;cursor:pointer;font:inherit;
+    font-size:11px;font-weight:700;color:var(--blue-ink)}
+  .fchip-clear:hover{color:var(--now);text-decoration:underline}
+  .facet-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 0}
+  body.wide .facet-bar{display:none!important}
+  @media (pointer: coarse){
+    .fchip{min-height:36px;padding:6px 10px;font-size:12px}
+  }
   .side-row{display:flex;align-items:stretch;gap:6px;margin:0}
   .actbtn{flex:1;min-width:0;border:0;border-radius:10px;cursor:pointer;background:var(--panel-2);
     color:var(--ink);padding:8px 6px;font-size:12.5px;font-weight:700;white-space:nowrap;
@@ -411,7 +430,10 @@
   .pill.clash-pill{background:var(--now);color:var(--on-accent)}
   .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
   .tag{font-size:11px;font-weight:600;color:var(--lav-ink);background:var(--lav-soft);
-    border-radius:999px;padding:1px 8px}
+    border:0;border-radius:999px;padding:2px 8px;font-family:inherit;line-height:1.3}
+  button.tag{cursor:pointer;transition:background .15s,color .15s}
+  button.tag:hover{background:var(--lav);color:var(--on-accent)}
+  button.tag.active{background:linear-gradient(90deg,var(--blue),var(--mint));color:var(--on-accent)}
   /* Дела со сроком, но без дня: им негде стоять в сетке, поэтому — полосой сверху. */
   .loose{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;
     padding:8px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
@@ -867,8 +889,8 @@ document.getElementById('gateForm').addEventListener('submit', async e => {
     </div>
 
     <div class="side-h">Фильтры</div>
-    <div class="side-field"><label for="f-tag">Метка</label>
-      <select id="f-tag" class="ctl"></select></div>
+    <div class="side-field" id="f-tags-wrap"><div class="side-flab"><span>Метки</span><button type="button" id="f-tags-clear" class="fchip-clear" hidden>сброс</button></div>
+      <div id="f-tags" class="fchips" role="group" aria-label="Фильтр по меткам"></div></div>
     <div class="side-field"><label for="f-day">День</label>
       <select id="f-day" class="ctl"></select></div>
     <div class="side-field"><label for="f-type">Дело</label>
@@ -915,9 +937,10 @@ document.getElementById('gateForm').addEventListener('submit', async e => {
       </div>
     </div>
 
+    <div class="wrap"><div id="facet-bar" class="facet-bar" role="group" aria-label="Быстрый фильтр по меткам" hidden></div></div>
     <div class="wrap"><div id="filternote" class="filternote" hidden>
       <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-      <span>Показаны не все дела: включены фильтры</span>
+      <span id="filternote-text">Показаны не все дела: включены фильтры</span>
       <button type="button" id="reset-inline" class="linkbtn">Сбросить</button>
     </div></div>
     <main class="wrap"><div id="content"></div></main>
@@ -943,7 +966,7 @@ const RU_MONTHS=["Январь","Февраль","Март","Апрель","Ма
 const KEY="sched_state_v2";
 let DATA=null, DATE_MAP={}, MONTHS=[], SUGG=[];
 let st={view:"list",cur:0,scope:"sem",from:"",to:"",term:"",fDay:"",fType:"",pop:null,
-  theme:"auto",side:"right",monthPtr:0,fTag:""};
+  theme:"auto",side:"right",monthPtr:0,fTags:[]};
 
 /* Сделанное лежит в самих делах: у повтора одна запись на все шесть дней, поэтому
    отметка — список дат, а не флаг. Ставит её `tools/vault.py done`, а не страница:
@@ -1114,11 +1137,34 @@ function recordMatches(r){
   const hay=(r.subject+" "+(r.note||"")+" "+(r.teacher||"")+" "+(r.tags||[]).join(" ")).toLowerCase();
   return hay.includes(st.term);
 }
-// Все метки, что встречаются в показанном отрезке — из них собирается фильтр.
-function allTags(){
-  const seen=new Set();
-  RECORDS.forEach(r=>(r.tags||[]).forEach(t=>seen.add(t)));
-  return [...seen].sort((a,b)=>a.localeCompare(b,"ru"));
+function matchesTags(r){
+  return !st.fTags.length||(r.tags||[]).some(t=>st.fTags.includes(t));
+}
+// Фасеты меток по показанному отрезку: считаем без фильтра по меткам, чтобы
+// соседние чипы не прыгали и не пропадали при клике.
+function tagFacets(){
+  const counts=new Map();
+  let base;
+  if(st.view==="goals"){
+    base=RECORDS.filter(r=>!isDated(r))
+      .filter(r=>!st.fType||r.type===st.fType)
+      .filter(r=>!st.term||recordMatches(r));
+  }else{
+    const[a,z]=visibleDateBounds();
+    base=RECORDS.filter(isDated).filter(r=>{
+      const dt=ruToDate(r.date);
+      if(!dt||dt<a||dt>z)return false;
+      if(st.view==="list"&&st.fDay&&DAYS[(dt.getDay()+6)%7]!==st.fDay)return false;
+      if(st.fType&&r.type!==st.fType)return false;
+      if(st.term&&!recordMatches(r))return false;
+      return true;
+    });
+  }
+  base.forEach(r=>(r.tags||[]).forEach(t=>counts.set(t,(counts.get(t)||0)+1)));
+  st.fTags.forEach(t=>{ if(!counts.has(t))counts.set(t,0); });
+  return [...counts.entries()]
+    .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],"ru"))
+    .map(([tag,count])=>({tag,count}));
 }
 // В сетку и в день попадают только дела с датой. Недельные, месячные и
 // бессрочные показываются отдельно — им негде стоять на оси времени.
@@ -1126,7 +1172,7 @@ function isDated(r){return (r.horizon||"time")==="time"||(r.horizon||"time")==="
 function isTimed(r){return (r.horizon||"time")==="time";}
 function recordsForDay(ru){
   return RECORDS.filter(r=>isDated(r)&&r.date===ru)
-    .filter(r=>!st.fTag||(r.tags||[]).includes(st.fTag))
+    .filter(matchesTags)
     .filter(r=>!st.fType||r.type===st.fType)
     .filter(r=>!st.term||recordMatches(r))
     .sort((a,b)=>(minutesOf(a.time)??1e9)-(minutesOf(b.time)??1e9));
@@ -1174,7 +1220,11 @@ function markClass(r){
 
 /* ==== ОТРИСОВКА · кирпичики карточки ======================================== */
 // Фильтры считаются включёнными, когда сужен состав дел, а не период показа.
-function filtersOn(){return !!(st.term||st.fType||st.fTag);}
+function filtersOn(){return !!(st.term||st.fType||st.fTags.length);}
+function tagBtnHTML(t){
+  const active=st.fTags.includes(t);
+  return `<button type="button" class="tag${active?" active":""}" data-tag="${esc(t)}" aria-pressed="${active?"true":"false"}">#${esc(t)}</button>`;
+}
 // Компактный чип для недели и месяца — те же классы, что у пар, поэтому под
 // сетку не нужно ни одного нового CSS-правила.
 function chipHTML(r,clash){
@@ -1207,7 +1257,7 @@ function cardHTML(r,clash){
       <div class="linfo">
         <div class="l-head">${r.type&&r.type!=="Своё"?`<span class="pill" style="background:${cat.color}">${cat.label}</span>`:""}${clash?`<span class="pill clash-pill">наложение</span>`:""}</div>
         <div class="subj">${hl(r.subject)}</div>
-        ${(r.tags||[]).length?`<div class="tags">${r.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join("")}</div>`:""}
+        ${(r.tags||[]).length?`<div class="tags">${r.tags.map(tagBtnHTML).join("")}</div>`:""}
         ${note}
       </div>
       ${where}
@@ -1265,8 +1315,12 @@ function plural(n,one,few,many){
 // которые ждут ответа. Группируем по горизонту, внутри по меткам: так видно,
 // что действует всегда, а что должно быть сделано за эти дни.
 function renderGoals(){
-  const loose=RECORDS.filter(r=>!isDated(r));
-  if(!loose.length)return `<div class="emptystate"><div class="big"><svg class="ic" aria-hidden="true"><use href="#i-flower"/></svg></div>Памятка пуста.</div>`;
+  const loose=RECORDS.filter(r=>!isDated(r))
+    .filter(matchesTags)
+    .filter(r=>!st.fType||r.type===st.fType)
+    .filter(r=>!st.term||recordMatches(r));
+  if(!loose.length)return `<div class="emptystate"><div class="big"><svg class="ic" aria-hidden="true"><use href="#i-flower"/></svg></div>`
+    +(filtersOn()?"По выбранным фильтрам в памятке ничего нет.":"Памятка пуста.")+`</div>`;
 
   const order=[["season","Всегда"],["week","За эти дни"],["month","Потом"]];
   const waiting=loose.filter(r=>(r.tags||[]).includes("разобрать")).length;
@@ -1284,7 +1338,8 @@ function renderGoals(){
     });
     html+=`<section class="goals-block"><h2 class="goals-title">${title}<span class="goals-num">${group.length}</span></h2>`;
     Object.keys(byTag).sort((a,b)=>a.localeCompare(b,"ru")).forEach(tag=>{
-      html+=`<div class="goals-tag"><span class="tag">#${esc(tag)}</span><div class="goals-items">`
+      const badge=tag==="без метки"?`<span class="tag">#${esc(tag)}</span>`:tagBtnHTML(tag);
+      html+=`<div class="goals-tag">${badge}<div class="goals-items">`
         +byTag[tag].map(r=>goalCardHTML(r)).join("")+`</div></div>`;
     });
     html+=`</section>`;
@@ -1639,6 +1694,13 @@ function render(){
   renderDay();
   syncUI();
   $("filternote").hidden=!filtersOn();
+  if(filtersOn()){
+    const parts=[];
+    if(st.fTags.length)parts.push(st.fTags.map(t=>"#"+t).join(", "));
+    if(st.fType)parts.push(st.fType);
+    if(st.term)parts.push("«"+st.term+"»");
+    $("filternote-text").textContent="Фильтры: "+parts.join(" · ");
+  }
 }
 
 /* ==== СИНХРОНИЗАЦИЯ ИНТЕРФЕЙСА ============================================== */
@@ -1656,6 +1718,7 @@ const URL_FIELDS=[
   {key:"q",  get:()=>st.term,                     set:v=>st.term=v||""},
   {key:"d",  get:()=>st.fDay,                     set:v=>st.fDay=v||""},
   {key:"ty", get:()=>st.fType,                    set:v=>st.fType=v||""},
+  {key:"tg", get:()=>st.fTags.join(","),          set:v=>st.fTags=v?v.split(",").filter(Boolean):[]},
   {key:"m",  get:()=>st.view==="month"?st.monthPtr:"", set:v=>st.monthPtr=+v},
   {key:"p",  get:()=>st.pop?st.pop.join("."):"",  set:v=>{
       const a=(v||"").split(".").map(Number);
@@ -1687,6 +1750,8 @@ function save(){localStorage.setItem(KEY,JSON.stringify(st));hashWrite();}
 function load(){
   const saved=(()=>{try{return JSON.parse(localStorage.getItem(KEY)||"{}");}catch{return{};}})();
   Object.keys(saved).forEach(k=>{ if(saved[k]!==undefined&&k in st)st[k]=saved[k]; });
+  if(!Array.isArray(st.fTags))st.fTags=[];
+  if(typeof saved.fTag==="string"&&saved.fTag&&!st.fTags.length)st.fTags=[saved.fTag];
 }
 
 /* ==== ПОДСКАЗКИ ПОИСКА ====================================================== */
@@ -1775,9 +1840,24 @@ function bindSearch(d){
     st.term=it.dataset.v.toLowerCase();$("q").value=it.dataset.v;$("suggbox").classList.add("hidden");save();render();};
 }
 
-/* Фильтры: метка, день, дело. */
+function toggleTag(tag){
+  if(!tag)return;
+  const i=st.fTags.indexOf(tag);
+  if(i>=0)st.fTags.splice(i,1); else st.fTags.push(tag);
+  save();render();
+}
+
+/* Фильтры: метки-фасеты, день, дело. */
 function bindFilters(d){
-  $("f-tag").onchange=e=>{st.fTag=e.target.value;save();show();};
+  const onTagClick=e=>{
+    const btn=e.target.closest("[data-tag]");
+    if(!btn)return;
+    e.stopPropagation();
+    toggleTag(btn.dataset.tag);
+  };
+  $("f-tags").addEventListener("click",onTagClick);
+  $("facet-bar").addEventListener("click",onTagClick);
+  $("f-tags-clear").onclick=()=>{st.fTags=[];save();render();};
   $("f-day").onchange=e=>{st.fDay=e.target.value;save();render();};
   $("f-type").onchange=e=>{st.fType=e.target.value;save();render();};
   [$("reset"),$("reset-inline")].forEach(b=>b.onclick=resetFilters);
@@ -1785,7 +1865,7 @@ function bindFilters(d){
 
 /* Сброс поиска и фильтров — одинаковый для кнопки в меню и плашки над расписанием. */
 function resetFilters(){
-  st.term=st.fDay=st.fType=st.fTag=st.from=st.to="";st.scope="sem";
+  st.term=st.fDay=st.fType=st.from=st.to="";st.fTags=[];st.scope="sem";
   restoreInputs();save();show();
 }
 
@@ -1837,9 +1917,11 @@ function bindShare(){
   $("burger").onclick=()=>setNav(!document.body.classList.contains("nav-open"));
 }
 
-/* Клики по сетке недели и месяца. */
+/* Клики по сетке недели и месяца и по #меткам на карточках. */
 function bindGrid(){
   const onClick=e=>{
+    const tagBtn=e.target.closest("button[data-tag]");
+    if(tagBtn){e.stopPropagation();toggleTag(tagBtn.dataset.tag);return;}
     const cell=e.target.closest("[data-day]");
     if(cell){openDay(+cell.dataset.week,+cell.dataset.day);}
   };
@@ -1858,14 +1940,23 @@ function syncPeriodInputs(){
   $("to").value=isoDate(z);
 }
 function fillTagFilter(){
-  const sel=$("f-tag");
-  if(!sel)return;
-  const tags=allTags();
-  sel.innerHTML=`<option value="">Все</option>`+tags.map(t=>`<option value="${esc(t)}">#${esc(t)}</option>`).join("");
-  if(st.fTag&&!tags.includes(st.fTag))st.fTag="";
-  sel.value=st.fTag;
-  const field=sel.closest(".side-field");
-  if(field)field.hidden=!tags.length;
+  const facets=tagFacets();
+  const chipsHTML=facets.map(({tag,count})=>{
+    const active=st.fTags.includes(tag);
+    return `<button type="button" class="fchip${active?" active":""}" data-tag="${esc(tag)}" aria-pressed="${active?"true":"false"}">`
+      +`<span class="fchip-t">#${esc(tag)}</span><span class="fchip-n">${count}</span></button>`;
+  }).join("");
+  const box=$("f-tags"), wrap=$("f-tags-wrap"), clear=$("f-tags-clear");
+  if(box)box.innerHTML=chipsHTML;
+  if(wrap)wrap.hidden=!facets.length;
+  if(clear)clear.hidden=!st.fTags.length;
+  const bar=$("facet-bar");
+  if(bar){
+    bar.innerHTML=chipsHTML+(st.fTags.length?`<button type="button" class="fchip-clear" id="facet-bar-clear">сброс</button>`:"");
+    bar.hidden=!facets.length;
+    const bc=$("facet-bar-clear");
+    if(bc)bc.onclick=()=>{st.fTags=[];save();render();};
+  }
 }
 function restoreInputs(){
   $("q").value=st.term;$("f-day").value=st.fDay;$("f-type").value=st.fType;
