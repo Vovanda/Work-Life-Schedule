@@ -972,7 +972,7 @@ function centerToday(){requestAnimationFrame(()=>{
    Всё, что показывает сайт, — свои записи. Каркас дней строится из периода и живёт только в памяти: отдельный файл с
    пустыми днями пришлось бы держать в согласии с датами руками.
    Период — окно, которое показывает календарь; сдвигается правкой этой строки. */
-const PERIOD={from:"03.09.2026",to:"31.12.2026"};
+const PERIOD={from:"03.09.2026",to:"31.03.2027"};
 
 function buildSkeleton(){
   const start=ruToDate(PERIOD.from), end=ruToDate(PERIOD.to);
