@@ -202,9 +202,10 @@
   .seg-lab{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
     font-weight:700;flex:none;padding-left:10px}
   .seg{flex:1;display:flex;gap:3px;background:var(--panel-2);border-radius:999px;padding:3px}
-  .seg button{flex:1;border:0;background:transparent;color:var(--muted);font-family:inherit;
+  .seg button{flex:1;min-width:0;border:0;background:transparent;color:var(--muted);font-family:inherit;
     font-size:12px;font-weight:700;padding:6px 4px;border-radius:999px;cursor:pointer;
-    transition:background .18s,color .18s}
+    white-space:nowrap;transition:background .18s,color .18s}
+  #sidebar .seg button{font-size:11.5px;padding:6px 3px}
   .seg button:hover{color:var(--ink)}
   .seg button.active{background:linear-gradient(90deg,var(--blue),var(--mint));color:var(--on-accent);
     box-shadow:0 1px 4px rgba(80,60,90,.14)}
@@ -358,7 +359,10 @@
   .wk th.today,.wk td.today{background:color-mix(in srgb,var(--gold) 14%,transparent);border-radius:10px}
   .wk td.tm{font-size:11px;color:var(--muted);font-weight:700;text-align:center;width:64px}
   .wk td.tm b{display:block;color:var(--ink);font-size:13px}
+  .wk td.tm.allday b{font-size:11.5px;color:var(--muted)}
+  .wk tr.wk-allday td.c{background:color-mix(in srgb,var(--pink-soft) 24%,var(--panel))}
   .wk td.c{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:5px;vertical-align:top}
+  .wk td.c .mline + .mline{margin-top:2px}
   .wk td.c.now{border-color:var(--now);box-shadow:0 0 0 2px color-mix(in srgb,var(--now) 25%,transparent)}
   .wk td.tm.now{background:var(--now);border-radius:8px}
   .wk td.tm.now,.wk td.tm.now b{color:var(--on-now)}
@@ -374,7 +378,7 @@
   .mgrid .mcell.quiet{padding:6px 3px}
   .mgrid .mcell.quiet .mline{white-space:normal;justify-content:center;text-align:center;gap:2px}
   .mgrid .mh{font-size:11px;color:var(--muted);font-weight:700;text-align:center;padding:2px}
-  .mcell{min-height:64px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:3px 5px;
+  .mcell{min-width:0;min-height:64px;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:3px 5px;
     cursor:pointer;transition:transform .1s}
   .mcell.empty{background:transparent;border-color:transparent;cursor:default}
   .mcell:hover:not(.empty){transform:translateY(-2px)}
@@ -837,14 +841,12 @@ document.getElementById('gateForm').addEventListener('submit', async e => {
       <button id="theme2" class="wnav" title="Тема оформления" aria-label="Тема оформления"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button>
     </div>
     <div class="side-body">
-    <div class="segrow">
-      <span class="seg-lab">Вид</span>
-      <div class="seg" role="group" aria-label="Вид расписания">
-        <button type="button" data-view="list">Список</button>
-        <button type="button" data-view="week">Неделя</button>
-        <button type="button" data-view="month">Месяц</button>
-        <button type="button" data-view="goals">Памятка</button>
-      </div>
+    <div class="side-h">Вид</div>
+    <div class="seg" role="group" aria-label="Вид расписания" style="margin:2px 0 6px">
+      <button type="button" data-view="list">Список</button>
+      <button type="button" data-view="week">Неделя</button>
+      <button type="button" data-view="month">Месяц</button>
+      <button type="button" data-view="goals">Памятка</button>
     </div>
 
     <div class="side-h">Поиск</div>
@@ -1195,7 +1197,7 @@ function cardHTML(r,clash){
   const done=isDone(r);
   const note=r.note?`<div class="meta">${hl(r.note)}</div>`:"";
   const where=r.room?`<div class="room-side"><div class="rm"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg> ${hl(r.room)}</div><div class="rl">место</div></div>`:"";
-  const check=isTimed(r)
+  const check=isDated(r)
     ? `<span class="check" role="img" aria-label="${done?"сделано":"не сделано"}" `
       +`title="${done?"Сделано":"Ещё не сделано"}"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>`
     : "";
@@ -1236,12 +1238,13 @@ function dayHTML(wi,w,di,d){
   if(!dayRecords.length)return"";
   dayRecords.forEach(r=>{ r._clash=hasClash(r,d.date); });
   const dayRows=dayRecords.map(rowHTML).join("");
-  // Счётчик считает только дела со временем: правило дня — не задача, и
-  // «сделано 3 из 34» не должно зависеть от того, сколько правил показано.
+  // Счётчик: если в дне есть дела по часам, считаем их (распорядок двора);
+  // иначе считаем все дневные задачи.
   const timed=dayRecords.filter(isTimed);
-  const done=timed.filter(isDone).length;
-  const pct=timed.length?Math.round(done/timed.length*100):0;
-  const counter=timed.length?`<span class="day-count">${done} из ${timed.length}</span>
+  const counted=timed.length?timed:dayRecords;
+  const done=counted.filter(isDone).length;
+  const pct=counted.length?Math.round(done/counted.length*100):0;
+  const counter=counted.length?`<span class="day-count">${done} из ${counted.length}</span>
     <span class="day-prog"><span style="width:${pct}%"></span></span>`:"";
   const head=`<div class="day-head"><span class="day-name">${d.day}</span>
     <span class="day-date">${d.date}</span>${isToday?'<span class="today-pill">сегодня</span>':""}${counter}</div>`;
@@ -1302,7 +1305,7 @@ function goalCardHTML(r){
 }
 
 function spanBanner(){
-  const[a,z]=currentRange();
+  const[a,z]=visibleDateBounds();
   const loose=RECORDS.filter(r=>!isDated(r)).filter(r=>r.horizon!=="season").filter(r=>{
     if(r.horizon==="season")return false;                 // правила двора висят в «Памятке»
     const[from,to]=(r.period||"").split("-");
@@ -1343,31 +1346,40 @@ function renderList(){
   });
   return found?html:emptyState();
 }
-// Период говорит, что показываем; вид — как. Поэтому неделя рисуется не одна:
-// сетки идут одна под другой за все недели периода, как секции дней в списке.
+// Вид «Неделя» показывает выбранную в шапке неделю (st.cur), а не все 30 недель периода подряд.
 function renderWeek(){
-  const[from,to]=currentRange();
-  let html="",found=false;
-  DATA.weeks.forEach((w,wi)=>{
-    const days=w.days.filter(d=>inPeriod(d._dt)&&d._dt>=from&&d._dt<=to);
-    if(!days.length)return;
-    found=true;
-    html+=`<div class="weekhead"><span class="day-date">${weekRange(wi)}</span></div>`+weekTable(wi);
-  });
-  return found?html:emptyState();
+  if(!DATA.weeks.length)return emptyState();
+  st.cur=clamp(st.cur,0,DATA.weeks.length-1);
+  return weekTable(st.cur);
 }
-// Сетка недели идёт по времени: строка — час, а диапазон часов берётся по самим
-// делам, чтобы пустые ночные часы не тянулись через всю таблицу.
+// Сетка недели: сверху полоса дел «за день» (без часа), ниже строки по часам.
 function weekTable(wi){
   const w=DATA.weeks[wi];const now=new Date();
   const cols=weekColumns(wi), quiet=quietDays();
+  const allDay=cols.map(di=>recordsForDay(w.days[di].date).filter(r=>!isTimed(r)));
+  const hasAllDay=allDay.some(list=>list.length>0);
   const events=cols.map(di=>weekEvents(w,wi,di));
   const hours=hourRange(events);
+  if(!hasAllDay&&!hours.length){
+    return `<div class="emptystate"><div class="big"><svg class="ic" aria-hidden="true"><use href="#i-cloudsun"/></svg></div>`
+      +(filtersOn()?"На этой неделе ничего не нашлось. Попробуй сбросить фильтры.":"На этой неделе дел нет.")+`</div>`;
+  }
 
   let html=`<table class="wk"><colgroup><col style="width:64px">${cols.map(di=>quiet.has(di)?`<col style="width:5%">`:"<col>").join("")}</colgroup><tr><th></th>`;
   cols.forEach(di=>{const d=w.days[di];const t=sameDay(d._dt,now);
     html+=`<th class="${t?"today":""}">${SHORT[di]}<br><span style="font-weight:600;opacity:.7">${(d.date||"").slice(0,5)}</span></th>`;});
   html+="</tr>";
+
+  if(hasAllDay){
+    html+=`<tr class="wk-allday"><td class="tm allday"><b>День</b></td>`;
+    cols.forEach((di,ci)=>{
+      const d=w.days[di];const t=sameDay(d._dt,now);
+      const list=allDay[ci];
+      const cell=list.map(r=>chipHTML(r,false)).join("");
+      html+=`<td class="c${t?" today":""}${list.length?" has-work":""}" data-day="${di}" data-week="${wi}">${cell}</td>`;
+    });
+    html+="</tr>";
+  }
 
   hours.forEach(h=>{
     html+=`<tr><td class="tm"><b>${String(h).padStart(2,"0")}:00</b></td>`;
@@ -1475,23 +1487,21 @@ function monthOfWeek(wi){
   const i=MONTHS.findIndex(m=>m.y===d.getFullYear()&&m.m===d.getMonth());
   return i<0?0:i;
 }
+function weekOfMonth(ptr){
+  const m=MONTHS[ptr];
+  if(!m)return todayWeek();
+  const now=new Date();
+  if(now.getFullYear()===m.y&&now.getMonth()===m.m)return todayWeek();
+  const idx=DATA.weeks.findIndex(w=>w.days.some(d=>inPeriod(d._dt)&&d._dt.getFullYear()===m.y&&d._dt.getMonth()===m.m));
+  return idx<0?0:idx;
+}
 function renderMonth(){
   if(!MONTHS.length)return"";
   st.monthPtr=clamp(st.monthPtr,0,MONTHS.length-1);
-  const[from,to]=currentRange();
-  // Месяц попадает в период, если пересекается с ним хотя бы одним днём.
-  const shown=MONTHS.map((m,i)=>i).filter(i=>{
-    const m=MONTHS[i];
-    return new Date(m.y,m.m,1)<=to && new Date(m.y,m.m+1,0)>=from;
-  });
-  const list=shown.length?shown:[st.monthPtr];
-  return list.map(i=>(list.length>1
-    ? `<div class="weekhead"><span class="day-date">${RU_MONTHS[MONTHS[i].m]} ${MONTHS[i].y}</span></div>`
-    : "")+monthGrid(i)).join("");
+  return monthGrid(st.monthPtr);
 }
 function monthGrid(ptr){
   const mo=MONTHS[ptr];const now=new Date();
-  const[from,to]=currentRange();
   const first=new Date(mo.y,mo.m,1);const off=(first.getDay()+6)%7;const dim=new Date(mo.y,mo.m+1,0).getDate();
   const quiet=quietDays();
   let html="";
@@ -1505,18 +1515,15 @@ function monthGrid(ptr){
     if(!ref){
       // День вне периода: дел там нет, но если дело всё же
       // поставлено на такую дату — оно должно быть видно.
-      const outRecords=recordsForDay(dt.toLocaleDateString("ru-RU")).filter(isTimed);
+      const outRecords=recordsForDay(dt.toLocaleDateString("ru-RU"));
       const outChips=outRecords.map(r=>chipHTML(r)).join("");
       html+=`<div class="mcell${t?" today":""}${q}${outRecords.length?" has-work":""}"><div class="mn">${day}</div>${outChips}</div>`;continue;}
     const d=DATA.weeks[ref.wi].days[ref.di];
     const dayRecords=recordsForDay(d.date);
-    // В клетке месяца — только дела со временем: дела без дня и часа живут
-    // в «Памятке», в сетке им не место.
-    const timed=dayRecords.filter(isTimed);
-    const doneCount=timed.filter(isDone).length;
-    const lines=timed.length>6
-      ? `<div class="mline msum"><i></i>${plural(timed.length,"дело","дела","дел")} · ${doneCount} ✓</div>`
-      : timed.map(r=>chipHTML(r)).join("");
+    const doneCount=dayRecords.filter(isDone).length;
+    const lines=dayRecords.length>6
+      ? `<div class="mline msum"><i></i>${plural(dayRecords.length,"дело","дела","дел")} · ${doneCount} ✓</div>`
+      : dayRecords.map(r=>chipHTML(r)).join("");
     const dim=filtersOn()&&!dayRecords.length?" dim":"";
     const tint=dim||(dayRecords.length?" has-work":"");
     html+=`<div class="mcell${t?" today":""}${q}${tint}" data-day="${ref.di}" data-week="${ref.wi}"><div class="mn">${day}</div>${lines}</div>`;
@@ -1555,9 +1562,11 @@ function fillPicker(){
     const from=a>pa?a:pa, to=z<pz?z:pz;
     $("range-sub").textContent=st.view==="goals"
       ? "Дела без дня и часа"
-      : from<=to
-        ? from.toLocaleDateString("ru-RU")+" – "+to.toLocaleDateString("ru-RU")
-        : "вне периода";
+      : st.view==="week"
+        ? weekRange(st.cur)
+        : from<=to
+          ? from.toLocaleDateString("ru-RU")+" – "+to.toLocaleDateString("ru-RU")
+          : "вне периода";
   }
   sel.style.paddingRight=(document.querySelector(".wsel-end").offsetWidth+14)+"px";
 }
@@ -1595,15 +1604,21 @@ async function show(){
   await loadRecords(...visibleRuRange());
   render();
 }
-// Границы показанного, русскими датами — в них записи и ищутся. В месяце шире
-// недели, поэтому берём весь месяц целиком.
+// Границы показанного, русскими датами — в них записи и ищутся.
+function visibleDateBounds(){
+  if(st.view==="month"){
+    const m=MONTHS[clamp(st.monthPtr,0,MONTHS.length-1)];
+    if(m)return[new Date(m.y,m.m,1),eod(new Date(m.y,m.m+1,0))];
+  }
+  if(st.view==="week"){
+    const[a,z]=weekDates(clamp(st.cur,0,DATA.weeks.length-1));
+    if(a&&z)return[a,eod(z)];
+  }
+  return currentRange();
+}
 function visibleRuRange(){
   const ru=d=>d.toLocaleDateString("ru-RU");
-  if(st.view==="month"){
-    const m=MONTHS[st.monthPtr];                       // {y, m} — год и номер месяца
-    if(m)return[ru(new Date(m.y,m.m,1)),ru(new Date(m.y,m.m+1,0))];
-  }
-  const[a,z]=currentRange();
+  const[a,z]=visibleDateBounds();
   return[ru(a),ru(z)];
 }
 function render(){
@@ -1714,8 +1729,10 @@ function fillSugg(){
 /* Переключение вида и периода. */
 function bindViewButtons(){
   document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{
-    if(b.dataset.view==="month"&&st.view!=="month")st.monthPtr=monthOfWeek(st.cur);
-    st.view=b.dataset.view;snapPeriodToView();save();show();closeNav();});
+    const next=b.dataset.view;
+    if(next==="month"&&st.view!=="month")st.monthPtr=monthOfWeek(st.cur);
+    if(next==="week"&&st.view==="month"&&monthOfWeek(st.cur)!==st.monthPtr)st.cur=weekOfMonth(st.monthPtr);
+    st.view=next;save();show();closeNav();});
   // scope
   $("from").onchange=e=>{st.from=e.target.value;st.scope="custom";st.view="list";save();show();};
   $("to").onchange=e=>{st.to=e.target.value;st.scope="custom";st.view="list";save();show();};
@@ -1834,28 +1851,11 @@ function bindGrid(){
 }
 
 /* Возврат значений в поля из состояния. */
-// Период округляется до целых недель или месяцев — под крупность вида. Показанное
-// тогда совпадает с периодом ровно, и приглушать в сетке нечего.
-function snapPeriodToView(){
-  const[a,z]=currentRange();
-  if(st.view==="week"){
-    const start=new Date(a), end=new Date(z);
-    start.setDate(start.getDate()-((start.getDay()+6)%7));
-    end.setDate(end.getDate()+(6-((end.getDay()+6)%7)));
-    st.from=isoDate(start); st.to=isoDate(end);
-  }else if(st.view==="month"){
-    st.from=isoDate(new Date(a.getFullYear(),a.getMonth(),1));
-    st.to=isoDate(new Date(z.getFullYear(),z.getMonth()+1,0));
-  }else return;                       // список показывает ровно заданное
-  st.scope="custom";
-}
-
-// Поля периода — не ввод пользователя, а отражение того, что открыто: после
-// навигации селектором они обязаны показать новый диапазон, а не прежний.
+// Поля периода — отражение того, что открыто сейчас.
 function syncPeriodInputs(){
-  const[a,z]=currentRange();
-  $("from").value=st.from||isoDate(a);
-  $("to").value=st.to||isoDate(z);
+  const[a,z]=visibleDateBounds();
+  $("from").value=isoDate(a);
+  $("to").value=isoDate(z);
 }
 function fillTagFilter(){
   const sel=$("f-tag");
@@ -1880,7 +1880,7 @@ function bindHistory(){
     if(!hashRead())return;
     _nav=navKey();                 // вернулись на готовую запись, новую заводить не надо
     restoreInputs();
-    render();
+    show();
   });
 }
 
